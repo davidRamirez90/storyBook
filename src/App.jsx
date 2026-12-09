@@ -333,7 +333,146 @@ function formatUsd(amount) {
   return `$${amount.toFixed(2)}`;
 }
 
-function resizeImageFile(file, maxEdge = 768, quality = 0.8) {
+// Extract EXIF DateTimeOriginal (0x9003) directly from raw JPEG bytes before canvas strips it
+function extractExifTimestamp(buffer) {
+  try {
+    const view = new DataView(buffer);
+    if (view.byteLength < 12 || view.getUint16(0, false) !== 0xffd8) return null;
+    let offset = 2;
+    while (offset + 4 < view.byteLength) {
+      const marker = view.getUint16(offset, false);
+      offset += 2;
+      if (marker === 0xffe1) {
+        const segLen = view.getUint16(offset, false);
+        const start = offset + 2;
+        if (
+          start + 14 < view.byteLength &&
+          view.getUint32(start, false) === 0x45786966 && // "Exif"
+          view.getUint16(start + 4, false) === 0x0000
+        ) {
+          const tiff = start + 6;
+          const little = view.getUint16(tiff, false) === 0x4949;
+          const firstIfd = view.getUint32(tiff + 4, little);
+
+          const readAscii = (ifdOffset, targetTags) => {
+            if (!ifdOffset || tiff + ifdOffset + 2 > view.byteLength) return null;
+            const entries = view.getUint16(tiff + ifdOffset, little);
+            for (let i = 0; i < entries; i++) {
+              const entry = tiff + ifdOffset + 2 + i * 12;
+              if (entry + 12 > view.byteLength) break;
+              const tag = view.getUint16(entry, little);
+              if (targetTags.includes(tag)) {
+                const count = view.getUint32(entry + 4, little);
+                const valOffset = count > 4 ? tiff + view.getUint32(entry + 8, little) : entry + 8;
+                if (valOffset + count <= view.byteLength) {
+                  let str = '';
+                  for (let c = 0; c < count - 1; c++) {
+                    const ch = view.getUint8(valOffset + c);
+                    if (ch === 0) break;
+                    str += String.fromCharCode(ch);
+                  }
+                  const m = str.match(/^(\d{4}):(\d{2}):(\d{2})\s+(\d{2}):(\d{2}):(\d{2})/);
+                  if (m) {
+                    const ts = new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}`).getTime();
+                    if (!Number.isNaN(ts)) return ts;
+                  }
+                }
+              }
+            }
+            return null;
+          };
+
+          // Find ExifIFD pointer (0x8769) inside IFD0
+          let exifIfdOffset = null;
+          const ifd0Entries = view.getUint16(tiff + firstIfd, little);
+          for (let i = 0; i < ifd0Entries; i++) {
+            const entry = tiff + firstIfd + 2 + i * 12;
+            if (entry + 12 > view.byteLength) break;
+            if (view.getUint16(entry, little) === 0x8769) {
+              exifIfdOffset = view.getUint32(entry + 8, little);
+              break;
+            }
+          }
+
+          const orig = readAscii(exifIfdOffset, [0x9003, 0x9004]);
+          if (orig) return orig;
+          return readAscii(firstIfd, [0x0132]);
+        }
+        offset += segLen;
+      } else if ((marker & 0xff00) !== 0xff00) {
+        break;
+      } else {
+        const len = view.getUint16(offset, false);
+        if (len < 2) break;
+        offset += len;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+// Extract chronological sequence from camera filenames (e.g. DSC02117.jpg -> 2117, 20250614_142210 -> timestamp)
+function extractFilenameSequence(filename) {
+  if (!filename) return null;
+  const base = filename.replace(/\.[^.]+$/, '');
+  const dtMatch = base.match(/(20\d{2})[-_]?(\d{2})[-_]?(\d{2})[-_ ]?(\d{2})(\d{2})(\d{2})/);
+  if (dtMatch) {
+    const ts = new Date(
+      `${dtMatch[1]}-${dtMatch[2]}-${dtMatch[3]}T${dtMatch[4]}:${dtMatch[5]}:${dtMatch[6]}`
+    ).getTime();
+    if (!Number.isNaN(ts)) return ts;
+  }
+  // Camera sequential shutter number (DSC02117, IMG_4821, _MG_1042, 01_Morning)
+  const nums = base.match(/\d+/g);
+  if (nums && nums.length > 0) {
+    const longest = nums.reduce((a, b) => (b.length >= a.length ? b : a), nums[0]);
+    const parsed = Number(longest);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return null;
+}
+
+function getChronologicalOrder(photos) {
+  if (!photos || photos.length === 0) return { sorted: [], source: 'none' };
+  const exifCount = photos.filter((p) => typeof p.exifTime === 'number').length;
+  const seqCount = photos.filter((p) => typeof p.filenameSeq === 'number').length;
+
+  const useExif = exifCount >= Math.max(2, photos.length * 0.5);
+  const useSeq = !useExif && seqCount >= Math.max(2, photos.length * 0.5);
+  const source = useExif ? 'exif' : useSeq ? 'filename' : 'modified';
+
+  const sorted = [...photos].sort((a, b) => {
+    if (useExif) {
+      const ta = a.exifTime ?? a.lastModified ?? 0;
+      const tb = b.exifTime ?? b.lastModified ?? 0;
+      if (ta !== tb) return ta - tb;
+    }
+    if (useSeq || !useExif) {
+      const sa = a.filenameSeq;
+      const sb = b.filenameSeq;
+      if (typeof sa === 'number' && typeof sb === 'number' && sa !== sb) return sa - sb;
+    }
+    const la = a.lastModified ?? 0;
+    const lb = b.lastModified ?? 0;
+    if (la !== lb) return la - lb;
+    return (a.name || '').localeCompare(b.name || '', undefined, { numeric: true });
+  });
+
+  return { sorted, source };
+}
+
+async function resizeImageFile(file, maxEdge = 768, quality = 0.8) {
+  let exifTime = null;
+  try {
+    const headerBuf = await file.slice(0, 131072).arrayBuffer();
+    exifTime = extractExifTimestamp(headerBuf);
+  } catch {
+    exifTime = null;
+  }
+  const filenameSeq = extractFilenameSequence(file.name);
+
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Failed to read image file'));
@@ -378,6 +517,8 @@ function resizeImageFile(file, maxEdge = 768, quality = 0.8) {
           width: targetW,
           height: targetH,
           aspect,
+          exifTime,
+          filenameSeq,
           lastModified: file.lastModified || Date.now(),
           status: 'pending',
           latencyMs: null,
@@ -930,10 +1071,12 @@ async function generateLayer2SchemaWithLLM(storyDescription, userApiKey) {
 
   const systemPrompt = `You are an expert editorial photo-book art director designing a Layer 2 classification schema for Google's Gemini Decisions API.
 Given a user's story thread description, generate a tailored classification schema:
-1. "chapters": 5 to 7 snake_case narrative chapter keys in chronological/story order, each with a concise 1-sentence visual description. (We will automatically append "other").
-2. "noul_checks": 3 to 4 snake_case boolean (yes/no) checks tailored to this story thread, phrased positively as clear visual questions.
-3. "story_importance_question": A clear question asking how essential a photo is to this specific story thread.
-4. "rubric_0", "rubric_1", "rubric_2", "rubric_3": Ordered 0-to-3 scoring criteria tailored to this story thread.`;
+1. "chapters": 5 to 7 snake_case narrative chapter keys in STRICT chronological order matching the user's narrative arc, each with a concise, visually distinct 1-sentence description (focus on concrete visual cues like location, transit, indoor vs outdoor, crowd vs couple so similar scenes don't collide). (We will automatically append "other").
+2. "favorite_moment_question": If the user highlights a favorite, most meaningful, or climax moment (e.g., exiting a venue to waving friends, a specific toast, a sunset reveal), write ONE razor-sharp yes/no visual question that identifies ONLY photographs capturing that exact signature moment. If none is mentioned, write a question for the single most iconic climax moment of the story.
+3. "featured_chapter": The exact snake_case key from "chapters" that corresponds to the user's favorite or climax moment (or empty string if none stands out).
+4. "noul_checks": 2 to 3 additional snake_case boolean (yes/no) checks tailored to this story thread, phrased positively as clear visual questions.
+5. "story_importance_question": A clear question asking how essential a photo is to this specific story thread.
+6. "rubric_0", "rubric_1", "rubric_2", "rubric_3": Ordered 0-to-3 scoring criteria tailored to this story thread.`;
 
   const payload = {
     contents: [
@@ -962,6 +1105,8 @@ Given a user's story thread description, generate a tailored classification sche
               required: ['key', 'description'],
             },
           },
+          favorite_moment_question: { type: 'STRING' },
+          featured_chapter: { type: 'STRING' },
           noul_checks: {
             type: 'ARRAY',
             items: {
@@ -982,6 +1127,8 @@ Given a user's story thread description, generate a tailored classification sche
         required: [
           'title',
           'chapters',
+          'favorite_moment_question',
+          'featured_chapter',
           'noul_checks',
           'story_importance_question',
           'rubric_0',
@@ -1022,7 +1169,14 @@ Given a user's story thread description, generate a tailored classification sche
     },
   };
 
-  (parsed.noul_checks || []).slice(0, 4).forEach((nc) => {
+  if (parsed.favorite_moment_question && parsed.favorite_moment_question.trim()) {
+    questions.is_signature_favorite_moment = {
+      type: 'noul',
+      instructions: parsed.favorite_moment_question.trim(),
+    };
+  }
+
+  (parsed.noul_checks || []).slice(0, 3).forEach((nc) => {
     const cleanKey = nc.key.toLowerCase().replace(/[^a-z0-9_]/g, '_');
     if (cleanKey && !questions[cleanKey]) {
       questions[cleanKey] = {
@@ -1038,16 +1192,108 @@ Given a user's story thread description, generate a tailored classification sche
     criteria: [parsed.rubric_0, parsed.rubric_1, parsed.rubric_2, parsed.rubric_3],
   };
 
+  const cleanFeatured = (parsed.featured_chapter || '').toLowerCase().replace(/[^a-z0-9_]/g, '_');
+
   return {
     title: parsed.title || 'Custom Story Thread',
     questions,
+    featuredChapter: chapterCriteria[cleanFeatured] ? cleanFeatured : null,
   };
 }
 
 // ============================================================================
-// 7. DETERMINISTIC PHOTO BOOK LAYOUT SOLVER (MANDATORY CHAPTER BUDGETING)
+// 7. DETERMINISTIC PHOTO BOOK LAYOUT SOLVER
+//    (MONOTONIC TEMPORAL SMOOTHING + FAVORITE HERO PIN + CHAPTER WEIGHTS)
 // ============================================================================
-function compilePhotoBook(photos, config, layer2Questions) {
+function applyMonotonicTemporalSmoothing(candidates, narrativeChapters) {
+  const N = candidates.length;
+  const K = narrativeChapters.length;
+  if (N < 4 || K < 2) return candidates;
+
+  const { sorted, source } = getChronologicalOrder(candidates);
+  // Only smooth when we have a real timeline signal (EXIF timestamps or sequential camera filenames)
+  if (source === 'none') return candidates;
+
+  const dp = Array.from({ length: N }, () => new Float64Array(K).fill(-Infinity));
+  const back = Array.from({ length: N }, () => new Int32Array(K).fill(0));
+
+  const getChapterEmission = (photo, chIdx) => {
+    const chKey = narrativeChapters[chIdx];
+    const ans = photo.answers?.story_chapter;
+    let p = 1 / K;
+    if (ans) {
+      if (ans.probabilities && typeof ans.probabilities[chKey] === 'number') {
+        p = ans.probabilities[chKey];
+      } else {
+        const chosen = getChoiceValue(ans);
+        const conf = getChoiceConfidence(ans);
+        p = chosen === chKey ? conf : (1 - conf) / Math.max(1, K - 1);
+      }
+    }
+    // Gentle chronological position prior so early frames don't jump to the finale on weak evidence
+    const relPos = N > 1 ? photo._chronoIdx / (N - 1) : 0.5;
+    const expectedPos = K > 1 ? chIdx / (K - 1) : 0.5;
+    const posPenalty = -0.35 * Math.abs(relPos - expectedPos);
+    return Math.log(Math.max(0.03, p)) + posPenalty;
+  };
+
+  sorted.forEach((p, idx) => {
+    p._chronoIdx = idx;
+  });
+
+  // Base case
+  for (let c = 0; c < K; c++) {
+    dp[0][c] = getChapterEmission(sorted[0], c) - 0.15 * c;
+    back[0][c] = c;
+  }
+
+  // Forward monotonic Viterbi pass (chapters only stay or advance forward in time)
+  for (let i = 1; i < N; i++) {
+    for (let c = 0; c < K; c++) {
+      const emit = getChapterEmission(sorted[i], c);
+      let bestScore = -Infinity;
+      let bestPrev = 0;
+      for (let prev = 0; prev <= c; prev++) {
+        // Small penalty for switching chapters; slightly larger for skipping chapters
+        const jump = c - prev;
+        const transPenalty = jump === 0 ? 0 : jump === 1 ? -0.32 : -0.55 * jump;
+        const score = dp[i - 1][prev] + transPenalty + emit;
+        if (score > bestScore) {
+          bestScore = score;
+          bestPrev = prev;
+        }
+      }
+      dp[i][c] = bestScore;
+      back[i][c] = bestPrev;
+    }
+  }
+
+  // Backtrack optimal monotonic chapter sequence
+  let bestLast = 0;
+  for (let c = 1; c < K; c++) {
+    if (dp[N - 1][c] > dp[N - 1][bestLast]) bestLast = c;
+  }
+
+  const assigned = new Array(N);
+  let cur = bestLast;
+  for (let i = N - 1; i >= 0; i--) {
+    assigned[i] = narrativeChapters[cur];
+    cur = back[i][cur];
+  }
+
+  return sorted.map((p, idx) => ({
+    ...p,
+    meta: {
+      ...p.meta,
+      rawChapter: p.meta.chapter,
+      chapter: p.meta.chapter === 'other' && getChoiceConfidence(p.answers?.story_chapter) > 0.8 ? 'other' : assigned[idx],
+      chronoRank: idx,
+      timelineSource: source,
+    },
+  }));
+}
+
+function compilePhotoBook(photos, config, layer2Questions, chapterWeights = {}, chapterSpreadDeltas = {}) {
   const classified = photos.filter((p) => p.status === 'done' && p.answers);
   if (classified.length === 0) {
     return {
@@ -1055,18 +1301,20 @@ function compilePhotoBook(photos, config, layer2Questions) {
       culled: [],
       unused: [],
       chapterSummary: [],
+      timelineSource: 'none',
       stats: { total: photos.length, kept: 0, culled: 0, placed: 0 },
     };
   }
 
   const chapterOrder = Object.keys(layer2Questions?.story_chapter?.criteria || { other: '' });
+  const narrativeChapters = chapterOrder.filter((k) => k !== 'other');
   const layer2NoulKeys = Object.entries(layer2Questions || {})
-    .filter(([, q]) => q.type === 'noul')
+    .filter(([k, q]) => q.type === 'noul' && k !== 'is_signature_favorite_moment')
     .map(([k]) => k);
 
   // 1. Score & Cull
   const culled = [];
-  const candidates = [];
+  let candidates = [];
 
   classified.forEach((photo) => {
     const ans = photo.answers;
@@ -1080,8 +1328,13 @@ function compilePhotoBook(photos, config, layer2Questions) {
       layer2NoulKeys.length > 0
         ? layer2NoulKeys.reduce((acc, k) => acc + getNoulYesProb(ans[k]), 0) / layer2NoulKeys.length
         : 0.5;
+    const favoriteProb = ans.is_signature_favorite_moment
+      ? getNoulYesProb(ans.is_signature_favorite_moment)
+      : 0;
+    const isFavoriteHero = favoriteProb >= 0.62;
 
-    const compositeScore = Number((compScore * 0.45 + impScore * 0.4 + noulBonus * 3 * 0.15).toFixed(2));
+    const baseComposite = compScore * 0.45 + impScore * 0.4 + noulBonus * 3 * 0.15;
+    const compositeScore = Number((baseComposite + (isFavoriteHero ? favoriteProb * 1.35 : 0)).toFixed(2));
     const chapter = getChoiceValue(ans.story_chapter);
     const shotScale = getChoiceValue(ans.shot_scale);
     const subjectPos = getChoiceValue(ans.subject_position);
@@ -1098,6 +1351,8 @@ function compilePhotoBook(photos, config, layer2Questions) {
         awkwardProb,
         compScore: Number(compScore.toFixed(2)),
         impScore: Number(impScore.toFixed(2)),
+        favoriteProb: Number(favoriteProb.toFixed(2)),
+        isFavoriteHero,
         compositeScore,
         chapter,
         shotScale,
@@ -1107,6 +1362,8 @@ function compilePhotoBook(photos, config, layer2Questions) {
         lighting,
         energy,
         gutterSafe,
+        chronoRank: 0,
+        timelineSource: 'none',
       },
     };
 
@@ -1123,7 +1380,20 @@ function compilePhotoBook(photos, config, layer2Questions) {
     }
   });
 
-  // 2. Group by chapter in narrative order & sort each chapter by composite score
+  // 1b. Temporal Timeline Ordering + Monotonic Viterbi Chapter Smoothing
+  if (config.enforceTimeline !== false && candidates.length >= 4 && narrativeChapters.length >= 2) {
+    candidates = applyMonotonicTemporalSmoothing(candidates, narrativeChapters);
+  } else {
+    const { sorted, source } = getChronologicalOrder(candidates);
+    candidates = sorted.map((p, idx) => ({
+      ...p,
+      meta: { ...p.meta, chronoRank: idx, timelineSource: source },
+    }));
+  }
+
+  const detectedTimelineSource = candidates[0]?.meta?.timelineSource || 'none';
+
+  // 2. Group by chapter in narrative order
   const byChapter = {};
   chapterOrder.forEach((ch) => {
     byChapter[ch] = [];
@@ -1134,7 +1404,13 @@ function compilePhotoBook(photos, config, layer2Questions) {
     byChapter[ch].push(p);
   });
   Object.keys(byChapter).forEach((ch) => {
-    byChapter[ch].sort((a, b) => b.meta.compositeScore - a.meta.compositeScore);
+    // Keep highest-scoring photos prioritized for selection; ties broken chronologically
+    byChapter[ch].sort((a, b) => {
+      if (b.meta.compositeScore !== a.meta.compositeScore) {
+        return b.meta.compositeScore - a.meta.compositeScore;
+      }
+      return a.meta.chronoRank - b.meta.chronoRank;
+    });
   });
 
   const activeChapters = chapterOrder.filter((ch) => (byChapter[ch] || []).length > 0);
@@ -1144,19 +1420,22 @@ function compilePhotoBook(photos, config, layer2Questions) {
       culled,
       unused: [],
       chapterSummary: [],
+      timelineSource: detectedTimelineSource,
       stats: { total: photos.length, kept: 0, culled: culled.length, placed: 0 },
     };
   }
 
-  // 3. Mandatory Chapter Spread Budgeting (Proportional + Guaranteed Story Coverage)
+  // 3. Mandatory Chapter Spread Budgeting (Proportional + User Emphasis Weights + Direct +/- Offsets)
   const targetSpreads = Math.max(1, Math.min(120, Math.round(config.targetSpreads || 20)));
   const chapterMeta = activeChapters.map((ch) => {
     const chPhotos = byChapter[ch];
     const milestoneCount = chPhotos.filter(
-      (p) => p.meta.impScore >= 2.0 || p.meta.compositeScore >= 2.15
+      (p) => p.meta.impScore >= 2.0 || p.meta.compositeScore >= 2.15 || p.meta.isFavoriteHero
     ).length;
-    // Square-root volume dampening prevents a single massive chapter from drowning out smaller milestone chapters
-    const rawWeight = Math.sqrt(chPhotos.length) + milestoneCount * 0.65;
+    const hasFavorite = chPhotos.some((p) => p.meta.isFavoriteHero);
+    const emphasisLevel = chapterWeights[ch] ?? 2; // 1 = compact (0.55x), 2 = balanced (1x), 3 = featured (1.75x)
+    const emphasisMult = emphasisLevel === 1 ? 0.55 : emphasisLevel === 3 ? 1.75 : 1.0;
+    const rawWeight = (Math.sqrt(chPhotos.length) + milestoneCount * 0.65 + (hasFavorite ? 1.2 : 0)) * emphasisMult;
     const weight = ch === 'other' && activeChapters.length > 1 ? rawWeight * 0.45 : rawWeight;
     const maxSpreads = Math.max(1, chPhotos.length);
     return { ch, weight, maxSpreads, totalPhotos: chPhotos.length };
@@ -1168,13 +1447,11 @@ function compilePhotoBook(photos, config, layer2Questions) {
   });
 
   if (targetSpreads >= activeChapters.length) {
-    // Guarantee at least 1 spread for every active chapter in the story
     chapterMeta.forEach((m) => {
       chapterBudgets[m.ch] = 1;
     });
     let remaining = targetSpreads - activeChapters.length;
 
-    // Distribute remaining spreads proportionally (Hamilton largest-remainder method)
     while (remaining > 0) {
       const eligible = chapterMeta.filter((m) => chapterBudgets[m.ch] < m.maxSpreads);
       if (eligible.length === 0) break;
@@ -1209,7 +1486,6 @@ function compilePhotoBook(photos, config, layer2Questions) {
       }
     }
   } else {
-    // Fewer spreads than chapters: select highest-weight chapters while keeping narrative order
     const topChapters = new Set(
       [...chapterMeta]
         .sort((a, b) => b.weight - a.weight)
@@ -1220,6 +1496,15 @@ function compilePhotoBook(photos, config, layer2Questions) {
       if (topChapters.has(ch)) chapterBudgets[ch] = 1;
     });
   }
+
+  // Apply direct user expand / contract (+/-) chapter adjustments cleanly within photo availability
+  activeChapters.forEach((ch) => {
+    const delta = chapterSpreadDeltas[ch] || 0;
+    if (delta !== 0) {
+      const maxCap = Math.max(1, byChapter[ch].length);
+      chapterBudgets[ch] = Math.max(1, Math.min(maxCap, (chapterBudgets[ch] || 1) + delta));
+    }
+  });
 
   const spreads = [];
   const usedIds = new Set();
@@ -1243,7 +1528,20 @@ function compilePhotoBook(photos, config, layer2Questions) {
     const pool = remainingInChapter(ch);
     if (pool.length === 0) return null;
 
-    // If we only have 2 photos left and need to fill both left & right pages, prefer fullPage so right isn't left blank
+    // Favorite hero portraits ALWAYS get a dedicated full-page showcase
+    if (pool[0]?.meta?.isFavoriteHero && config.templates.fullPage) {
+      const chosen = pool[0];
+      takePhoto(chosen, ch);
+      return {
+        template: 'fullPage',
+        chapter: ch,
+        photos: [chosen],
+        energy: chosen.meta.energy,
+        chronoRank: chosen.meta.chronoRank,
+        placementReason: `Signature Moment Hero • Composition ${chosen.meta.compScore}/3 • Story ${chosen.meta.impScore}/3`,
+      };
+    }
+
     if (reserveOneForRight && pool.length <= 2 && config.templates.fullPage) {
       const chosen = pool[0];
       takePhoto(chosen, ch);
@@ -1252,6 +1550,7 @@ function compilePhotoBook(photos, config, layer2Questions) {
         chapter: ch,
         photos: [chosen],
         energy: chosen.meta.energy,
+        chronoRank: chosen.meta.chronoRank,
         placementReason: `Full Page Hero • Composition ${chosen.meta.compScore}/3 • Story ${chosen.meta.impScore}/3`,
       };
     }
@@ -1263,14 +1562,14 @@ function compilePhotoBook(photos, config, layer2Questions) {
     const allow2Up = config.templates.twoUp && pool.length >= (reserveOneForRight ? 3 : 2);
     const allowFull = config.templates.fullPage;
 
-    // Try 4-Up Detail Grid ONLY for macro details or non-portrait supporting shots
     if (allow4Up) {
       const details = pool.filter(
         (p) =>
-          p.meta.shotScale === 'macro_detail' ||
-          (p.meta.shotScale !== 'portrait' &&
-            p.meta.verticalFocus !== 'full_frame' &&
-            p.meta.impScore < 2.0)
+          !p.meta.isFavoriteHero &&
+          (p.meta.shotScale === 'macro_detail' ||
+            (p.meta.shotScale !== 'portrait' &&
+              p.meta.verticalFocus !== 'full_frame' &&
+              p.meta.impScore < 2.0))
       );
       if (details.length >= 4 || (!allowFull && !allow2Up)) {
         const sourcePool = details.length >= 4 ? details : pool.slice(Math.max(0, pool.length - 4));
@@ -1280,19 +1579,21 @@ function compilePhotoBook(photos, config, layer2Questions) {
           byLight[p.meta.lighting].push(p);
         });
         const bestLightGroup = Object.values(byLight).sort((a, b) => b.length - a.length)[0];
-        const chosen4 = bestLightGroup.length >= 4 ? bestLightGroup.slice(0, 4) : sourcePool.slice(0, 4);
+        const chosen4 = (bestLightGroup.length >= 4 ? bestLightGroup.slice(0, 4) : sourcePool.slice(0, 4)).sort(
+          (a, b) => a.meta.chronoRank - b.meta.chronoRank
+        );
         chosen4.forEach((p) => takePhoto(p, ch));
         return {
           template: 'fourUp',
           chapter: ch,
           photos: chosen4,
           energy: 'quiet_still',
+          chronoRank: chosen4[0].meta.chronoRank,
           placementReason: `4-Up Detail Grid • Cohesive ${chosen4[0].meta.lighting.replace(/_/g, ' ')} palette`,
         };
       }
     }
 
-    // Try 2-Up Paired (matching orientation + lighting + complementary shot_scale)
     if (allow2Up) {
       let bestPair = null;
       let bestPairScore = -1;
@@ -1315,7 +1616,9 @@ function compilePhotoBook(photos, config, layer2Questions) {
         }
       }
       if (bestPair || (!allowFull && pool.length >= 2)) {
-        const pair = bestPair || [pool[0], pool[1]];
+        const pair = (bestPair || [pool[0], pool[1]]).sort(
+          (a, b) => a.meta.chronoRank - b.meta.chronoRank
+        );
         pair.forEach((p) => takePhoto(p, ch));
         const layoutDir =
           pair[0].aspect === 'portrait' && pair[1].aspect === 'portrait' ? 'sideBySide' : 'stacked';
@@ -1325,6 +1628,7 @@ function compilePhotoBook(photos, config, layer2Questions) {
           chapter: ch,
           photos: pair,
           energy: pair[0].meta.energy,
+          chronoRank: pair[0].meta.chronoRank,
           placementReason: bestPair
             ? `2-Up ${layoutDir === 'sideBySide' ? 'Side-by-Side' : 'Stacked'} • Matching ${pair[0].meta.lighting.replace(/_/g, ' ')} light`
             : `2-Up ${layoutDir === 'sideBySide' ? 'Side-by-Side' : 'Stacked'} • Chapter continuity`,
@@ -1332,7 +1636,6 @@ function compilePhotoBook(photos, config, layer2Questions) {
       }
     }
 
-    // Full Page Single Hero
     if (allowFull || pool.length > 0) {
       let chosen = pool[0];
       if (config.enforceRhythm && lastPageEnergy === 'high_energy') {
@@ -1345,6 +1648,7 @@ function compilePhotoBook(photos, config, layer2Questions) {
         chapter: ch,
         photos: [chosen],
         energy: chosen.meta.energy,
+        chronoRank: chosen.meta.chronoRank,
         placementReason: `Full Page Hero • Composition ${chosen.meta.compScore}/3 • Story ${chosen.meta.impScore}/3${
           config.enforceRhythm && lastPageEnergy === 'high_energy' && chosen.meta.energy === 'quiet_still'
             ? ' • Breathing room'
@@ -1356,7 +1660,7 @@ function compilePhotoBook(photos, config, layer2Questions) {
     return null;
   };
 
-  // 4. Build Spreads Strictly Within Each Chapter's Allocated Budget
+  // 4. Build Spreads Strictly Within Each Chapter's Allocated Budget (with Chronological Flow)
   let lastTemplate = null;
   let lastEnergy = null;
 
@@ -1364,24 +1668,31 @@ function compilePhotoBook(photos, config, layer2Questions) {
     const budget = chapterBudgets[ch] || 0;
     if (budget <= 0) continue;
 
+    const chapterSpreads = [];
     let builtForChapter = 0;
 
-    // Anchor this chapter with a gutter-safe 2-Page Spread if enabled & available
+    // Anchor this chapter with a 2-Page Panoramic Spread (Favorite Moment Hero gets top priority!)
     if (config.templates.twoPageSpread && builtForChapter < budget) {
       const pool = remainingInChapter(ch);
-      const hero = pool.find(
-        (p) =>
-          p.meta.gutterSafe &&
-          (p.meta.shotScale === 'establishing_wide' || p.meta.compositeScore >= 2.45)
-      );
+      // Priority 1: User's Signature Favorite Moment in landscape (gutter-safe preferred, or wide crowd shot)
+      let hero =
+        pool.find((p) => p.meta.isFavoriteHero && p.meta.gutterSafe) ||
+        pool.find((p) => p.meta.isFavoriteHero && p.aspect === 'landscape') ||
+        pool.find(
+          (p) =>
+            p.meta.gutterSafe &&
+            (p.meta.shotScale === 'establishing_wide' || p.meta.compositeScore >= 2.45)
+        );
       if (hero) {
         takePhoto(hero, ch);
-        spreads.push({
-          index: spreads.length,
+        chapterSpreads.push({
           type: 'twoPageSpread',
           chapter: ch,
           photos: [hero],
-          placementReason: `2-Page Panoramic Anchor • Gutter-safe (${hero.meta.subjectPos}) • Composition ${hero.meta.compScore}/3`,
+          chronoRank: hero.meta.chronoRank,
+          placementReason: hero.meta.isFavoriteHero
+            ? `Signature Favorite Spread • ${Math.round(hero.meta.favoriteProb * 100)}% match • Composition ${hero.meta.compScore}/3`
+            : `2-Page Panoramic Anchor • Gutter-safe (${hero.meta.subjectPos}) • Composition ${hero.meta.compScore}/3`,
         });
         builtForChapter += 1;
         chapterSpreadCount[ch] += 1;
@@ -1390,7 +1701,6 @@ function compilePhotoBook(photos, config, layer2Questions) {
       }
     }
 
-    // Fill the rest of this chapter's spread budget with Left + Right pages from this chapter
     while (builtForChapter < budget && remainingInChapter(ch).length > 0) {
       const hasMultipleLeft = remainingInChapter(ch).length >= 2;
       const left = buildSinglePage(ch, lastTemplate, lastEnergy, hasMultipleLeft);
@@ -1404,17 +1714,27 @@ function compilePhotoBook(photos, config, layer2Questions) {
         lastEnergy = right.energy;
       }
 
-      spreads.push({
-        index: spreads.length,
+      // Order left & right chronologically inside the spread
+      const orderedLeft = right && right.chronoRank < left.chronoRank ? right : left;
+      const orderedRight = right && right.chronoRank < left.chronoRank ? left : right;
+
+      chapterSpreads.push({
         type: 'split',
         chapter: ch,
-        left,
-        right,
-        placementReason: `${left.placementReason}${right ? `  |  ${right.placementReason}` : ''}`,
+        left: orderedLeft,
+        right: orderedRight,
+        chronoRank: orderedLeft.chronoRank,
+        placementReason: `${orderedLeft.placementReason}${orderedRight ? `  |  ${orderedRight.placementReason}` : ''}`,
       });
       builtForChapter += 1;
       chapterSpreadCount[ch] += 1;
     }
+
+    // Sort spreads within this chapter chronologically so the story flows forward in time
+    chapterSpreads.sort((a, b) => a.chronoRank - b.chronoRank);
+    chapterSpreads.forEach((sp) => {
+      spreads.push({ ...sp, index: spreads.length });
+    });
   }
 
   const unused = candidates.filter((p) => !usedIds.has(p.id));
@@ -1432,6 +1752,7 @@ function compilePhotoBook(photos, config, layer2Questions) {
     culled,
     unused,
     chapterSummary,
+    timelineSource: detectedTimelineSource,
     stats: {
       total: photos.length,
       kept: candidates.length,
@@ -1516,6 +1837,7 @@ export default function App() {
     targetSpreads: 20,
     cullThreshold: 0.72,
     enforceRhythm: true,
+    enforceTimeline: true,
     templates: {
       twoPageSpread: true,
       fullPage: true,
@@ -1523,6 +1845,9 @@ export default function App() {
       fourUp: true,
     },
   });
+  // Per-chapter emphasis (1 = compact, 2 = balanced, 3 = featured) & direct +/- spread offsets
+  const [chapterWeights, setChapterWeights] = useState({});
+  const [chapterSpreadDeltas, setChapterSpreadDeltas] = useState({});
   const [currentSpreadIdx, setCurrentSpreadIdx] = useState(-1);
   const [viewMode, setViewMode] = useState('spread'); // 'spread' | 'flatplan'
   const [showArtDirectorOverlay, setShowArtDirectorOverlay] = useState(false);
@@ -1571,10 +1896,10 @@ export default function App() {
     return filtered;
   }, [layer2Questions, disabledQuestions]);
 
-  // Deterministic book compilation — recalculates live whenever bookConfig or photos change
+  // Deterministic book compilation — recalculates live whenever bookConfig, weights, or photos change
   const compiledBook = useMemo(
-    () => compilePhotoBook(photos, bookConfig, layer2Questions),
-    [photos, bookConfig, layer2Questions]
+    () => compilePhotoBook(photos, bookConfig, layer2Questions, chapterWeights, chapterSpreadDeltas),
+    [photos, bookConfig, layer2Questions, chapterWeights, chapterSpreadDeltas]
   );
 
   // Keep spread index in bounds (-1 for Cover, 0..N-1 for spreads)
@@ -1647,6 +1972,23 @@ export default function App() {
   const updateTargetSpreads = (val) => {
     const clamped = Math.max(4, Math.min(80, Number(val) || 4));
     setBookConfig((c) => ({ ...c, targetSpreads: clamped }));
+    setChapterSpreadDeltas({});
+  };
+
+  const cycleChapterWeight = (chapterKey) => {
+    setChapterWeights((prev) => {
+      const current = prev[chapterKey] ?? 2;
+      const next = current === 2 ? 3 : current === 3 ? 1 : 2;
+      return { ...prev, [chapterKey]: next };
+    });
+    setChapterSpreadDeltas({});
+  };
+
+  const adjustChapterSpreads = (chapterKey, delta) => {
+    setChapterSpreadDeltas((prev) => ({
+      ...prev,
+      [chapterKey]: (prev[chapterKey] || 0) + delta,
+    }));
   };
 
   const handleSelectPreset = (presetId) => {
@@ -1657,6 +1999,8 @@ export default function App() {
     setStoryPrompt('');
     setLayer2Questions(preset.questions);
     setDisabledQuestions({});
+    setChapterWeights({});
+    setChapterSpreadDeltas({});
   };
 
   const handleGenerateLayer2 = async () => {
@@ -1671,9 +2015,11 @@ export default function App() {
       setStoryTitle(generated.title);
       setLayer2Questions(generated.questions);
       setDisabledQuestions({});
-      showToast(`Created story chapters for "${generated.title}".`, 'success');
+      setChapterWeights(generated.featuredChapter ? { [generated.featuredChapter]: 3 } : {});
+      setChapterSpreadDeltas({});
+      showToast(`Shaped "${generated.title}".`, 'success');
     } catch (err) {
-      showToast(err.message || 'Could not generate story chapters.', 'error');
+      showToast(err.message || 'Could not shape chapters.', 'error');
       addDebugLog({
         filename: 'Pass 0 Story Generator',
         mode: 'Gemini LLM',
@@ -2489,19 +2835,53 @@ export default function App() {
                 </button>
               </div>
 
-              {/* Printed Flyleaf — Chapter List */}
-              <div className="bg-[#FCFBF8] rounded-2xl border border-[#E5E0D6] px-6 py-5 space-y-2.5">
-                {storyChaptersList.map((ch, idx) => (
-                  <div
-                    key={ch.key}
-                    className="flex items-baseline justify-between py-1 border-b border-dashed border-[#ECE7DD] last:border-b-0 text-sm"
-                  >
-                    <span className="font-serif capitalize text-[#2C2824]">{ch.label}</span>
-                    <span className="font-mono text-[11px] text-[#A49D93]">
-                      {String(idx + 1).padStart(2, '0')}
-                    </span>
-                  </div>
-                ))}
+              {/* Printed Flyleaf — Chapter List (tap any chapter to adjust emphasis) */}
+              <div className="bg-[#FCFBF8] rounded-2xl border border-[#E5E0D6] px-6 py-5 space-y-1.5">
+                {storyChaptersList.map((ch, idx) => {
+                  const level = chapterWeights[ch.key] ?? 2;
+                  return (
+                    <button
+                      key={ch.key}
+                      type="button"
+                      onClick={() => cycleChapterWeight(ch.key)}
+                      title={level === 3 ? 'Featured' : level === 1 ? 'Brief' : 'Balanced'}
+                      className="w-full flex items-center justify-between py-1.5 border-b border-dashed border-[#ECE7DD] last:border-b-0 text-sm group hover:opacity-100 transition-opacity"
+                    >
+                      <span className="flex items-baseline gap-2.5 min-w-0">
+                        <span className="font-mono text-[10px] text-[#B5AEA4]">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <span
+                          className={`font-serif capitalize truncate transition-colors ${
+                            level === 3
+                              ? 'text-[#B86B4B] font-medium'
+                              : level === 1
+                              ? 'text-[#9E978D]'
+                              : 'text-[#2C2824]'
+                          }`}
+                        >
+                          {ch.label}
+                        </span>
+                      </span>
+
+                      {/* Subtle 3-dot emphasis scale */}
+                      <span className="inline-flex items-center gap-1 shrink-0 pl-3">
+                        {[1, 2, 3].map((dot) => (
+                          <span
+                            key={dot}
+                            className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                              dot <= level
+                                ? level === 3
+                                  ? 'bg-[#B86B4B]'
+                                  : 'bg-[#7A746B]'
+                                : 'bg-[#E5E0D6]'
+                            }`}
+                          />
+                        ))}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Primary Next Action */}
@@ -2912,22 +3292,60 @@ export default function App() {
                           const isCurrent =
                             currentSpreadIdx >= 0 &&
                             compiledBook.spreads[currentSpreadIdx]?.chapter === ch.key;
+                          const canContract = ch.spreadsCount > 1;
+                          const canExpand = ch.spreadsCount < ch.totalPhotos;
                           return (
-                            <button
+                            <div
                               key={ch.key}
-                              onClick={() => {
-                                if (firstIdx >= 0) {
-                                  setCurrentSpreadIdx(firstIdx);
-                                }
-                              }}
-                              className={`shrink-0 px-3 py-1 rounded-full text-xs capitalize transition-colors ${
+                              className={`shrink-0 inline-flex items-center rounded-full text-xs transition-all ${
                                 isCurrent
-                                  ? 'bg-[#B86B4B] text-white'
+                                  ? 'bg-[#B86B4B] text-white pl-3 pr-1 py-0.5 gap-1.5'
                                   : 'text-[#7A746B] hover:text-[#23201D] hover:bg-[#EAE5DC]'
                               }`}
                             >
-                              {ch.label}
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (firstIdx >= 0) {
+                                    setCurrentSpreadIdx(firstIdx);
+                                  }
+                                }}
+                                className={`capitalize ${isCurrent ? 'py-0.5' : 'px-3 py-1'}`}
+                              >
+                                {ch.label}
+                              </button>
+                              {isCurrent && (
+                                <span className="inline-flex items-center gap-0.5 bg-black/15 rounded-full px-1 py-0.5">
+                                  <button
+                                    type="button"
+                                    disabled={!canContract}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      adjustChapterSpreads(ch.key, -1);
+                                    }}
+                                    aria-label={`Fewer spreads for ${ch.label}`}
+                                    title="Contract chapter"
+                                    className="w-4 h-4 rounded-full hover:bg-white/20 disabled:opacity-30 flex items-center justify-center"
+                                  >
+                                    <Minus className="w-2.5 h-2.5" />
+                                  </button>
+                                  <span className="font-mono text-[10px] px-0.5">{ch.spreadsCount}</span>
+                                  <button
+                                    type="button"
+                                    disabled={!canExpand}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      adjustChapterSpreads(ch.key, 1);
+                                    }}
+                                    aria-label={`More spreads for ${ch.label}`}
+                                    title="Expand chapter"
+                                    className="w-4 h-4 rounded-full hover:bg-white/20 disabled:opacity-30 flex items-center justify-center"
+                                  >
+                                    <Plus className="w-2.5 h-2.5" />
+                                  </button>
+                                </span>
+                              )}
+                            </div>
                           );
                         })}
                       </div>
@@ -3297,6 +3715,23 @@ export default function App() {
                         className="w-full accent-[#B86B4B]"
                       />
                     </div>
+                    <label className="flex items-center gap-2.5 text-xs text-[#23201D] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={bookConfig.enforceTimeline !== false}
+                        onChange={(e) =>
+                          setBookConfig((c) => ({ ...c, enforceTimeline: e.target.checked }))
+                        }
+                        className="accent-[#B86B4B]"
+                      />
+                      <span>
+                        Chronological timeline smoothing (EXIF / filename sequence
+                        {compiledBook.timelineSource && compiledBook.timelineSource !== 'none'
+                          ? ` • ${compiledBook.timelineSource}`
+                          : ''}
+                        )
+                      </span>
+                    </label>
                     <label className="flex items-center gap-2.5 text-xs text-[#23201D] cursor-pointer">
                       <input
                         type="checkbox"
