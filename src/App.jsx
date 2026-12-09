@@ -122,14 +122,38 @@ const LAYER_1_QUESTIONS = {
   },
 };
 
+// German display names for built-in chapter keys (custom German snake_case keys format cleanly automatically)
+const CHAPTER_LABELS_DE = {
+  getting_ready: 'Vorbereitung',
+  details_and_venue: 'Details & Ort',
+  ceremony: 'Trauung',
+  portraits: 'Porträts',
+  cocktail_and_candid: 'Empfang & Momente',
+  speeches: 'Reden',
+  party: 'Feier',
+  morning_and_coffee: 'Morgen & Kaffee',
+  out_and_about: 'Unterwegs',
+  food_and_home: 'Küche & Zuhause',
+  people_and_moments: 'Menschen & Momente',
+  small_details: 'Kleine Details',
+  evening_vibes: 'Abendstimmung',
+  other: 'Weitere Momente',
+};
+
+function formatChapterLabel(key) {
+  if (!key) return '';
+  if (CHAPTER_LABELS_DE[key]) return CHAPTER_LABELS_DE[key];
+  return String(key).replace(/_/g, ' ');
+}
+
 // ============================================================================
 // 2. LAYER 2 PRESETS (Story-Thread Specific Schemas)
 // ============================================================================
 const LAYER_2_PRESETS = {
   wedding: {
     id: 'wedding',
-    name: 'Wedding Day',
-    description: 'A full wedding day narrative from quiet morning prep to late-night celebration.',
+    name: 'Hochzeitstag',
+    description: 'Ein ganzer Hochzeitstag vom ruhigen Morgen bis zur späten Feier.',
     promptText:
       'Our wedding day photo book: capturing the emotional arc from getting ready and venue details, through the ceremony and portraits, to candid cocktail moments, speeches, and the evening party.',
     questions: {
@@ -173,8 +197,8 @@ const LAYER_2_PRESETS = {
   },
   everyday: {
     id: 'everyday',
-    name: 'Random Week / Everyday Moments',
-    description: 'An editorial slice-of-life zine of quiet routines, outings, food, and small details.',
+    name: 'Alltag & Momente',
+    description: 'Ein persönliches Bildtagebuch aus ruhigen Routinen, Ausflügen, Essen und kleinen Details.',
     promptText:
       'A candid visual diary of a week in our lives: morning coffee rituals, walks around the neighborhood, home-cooked meals, spontaneous moments with people, small textures, and cozy evening light.',
     questions: {
@@ -285,27 +309,27 @@ async function fetchWithBackoff(url, options, maxRetries = 3) {
 function getDiagnosticHint(status, rawBody = '') {
   const bodyLower = String(rawBody || '').toLowerCase();
   if (status === 'Network / CORS') {
-    return 'Browser blocked the request or network failed (often CORS preflight on /v1beta/decisions from a sandboxed preview, or offline). Try Gemini Vision Fallback or verify network access.';
+    return 'Der Browser hat die Anfrage blockiert oder das Netzwerk ist offline. Probiere den Gemini-Vision-Fallback oder prüfe die Verbindung.';
   }
   if (status === 401) {
-    return 'Invalid or missing API key. Double-check your Google AI Studio key in Settings.';
+    return 'Ungültiger oder fehlender API-Schlüssel. Bitte prüfe deinen Google-AI-Studio-Schlüssel in den Einstellungen.';
   }
   if (status === 403) {
-    return 'Permission denied (403). Your API key may lack access to gemini-decision-1, or billing / EEA region restrictions may apply to this Beta endpoint.';
+    return 'Zugriff verweigert (403). Dein API-Schlüssel hat eventuell keinen Zugriff auf gemini-decision-1 oder es gelten Abrechnungs-/Regionsbeschränkungen.';
   }
   if (status === 400) {
     if (bodyLower.includes('model') || bodyLower.includes('not found')) {
-      return 'Bad Request (400): Model or endpoint parameter rejected. Confirm gemini-decision-1 is enabled for your project.';
+      return 'Ungültige Anfrage (400): Modell oder Parameter abgelehnt. Prüfe, ob gemini-decision-1 aktiviert ist.';
     }
-    return 'Schema or payload validation error (400). Inspect the raw response below for the exact rejected field.';
+    return 'Schema- oder Payload-Fehler (400). Sieh dir die Rohantwort unten an.';
   }
   if (status === 404) {
-    return 'Endpoint or model not found (404). The v1beta/decisions endpoint or gemini-decision-1 may not be available on this key.';
+    return 'Endpunkt oder Modell nicht gefunden (404). Der Endpunkt v1beta/decisions oder gemini-decision-1 ist für diesen Schlüssel eventuell nicht verfügbar.';
   }
   if (status === 429) {
-    return 'Rate limit or quota exceeded (429). Wait a moment or check your Google AI Studio quota.';
+    return 'Ratenlimit oder Kontingent überschritten (429). Bitte warte kurz oder prüfe dein Google-AI-Studio-Kontingent.';
   }
-  return 'Unexpected API error. Inspect the raw response below for details.';
+  return 'Unerwarteter API-Fehler. Weitere Details findest du in der Rohantwort unten.';
 }
 
 function formatBytes(bytes) {
@@ -1081,8 +1105,9 @@ async function generateLayer2SchemaWithLLM(storyDescription, userApiKey) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
 
   const systemPrompt = `You are an expert editorial photo-book art director designing a Layer 2 classification schema for Google's Gemini Decisions API.
-Given a user's story thread description, generate a tailored classification schema:
-1. "chapters": 5 to 7 snake_case narrative chapter keys in STRICT chronological order matching the user's narrative arc, each with a concise, visually distinct 1-sentence description (focus on concrete visual cues like location, transit, indoor vs outdoor, crowd vs couple so similar scenes don't collide). (We will automatically append "other").
+Given a user's story thread description, generate a tailored classification schema.
+IMPORTANT: Write "title" and the snake_case chapter "key" names in natural German (e.g., "ankunft_und_wiedersehen", "stadtspaziergang", "abendessen").
+1. "chapters": 5 to 7 German snake_case narrative chapter keys in STRICT chronological order matching the user's narrative arc, each with a concise, visually distinct 1-sentence description (focus on concrete visual cues like location, transit, indoor vs outdoor, crowd vs couple so similar scenes don't collide). (We will automatically append "other").
 2. "favorite_moment_question": If the user highlights a favorite, most meaningful, or climax moment (e.g., exiting a venue to waving friends, a specific toast, a sunset reveal), write ONE razor-sharp yes/no visual question that identifies ONLY photographs capturing that exact signature moment. If none is mentioned, write a question for the single most iconic climax moment of the story.
 3. "featured_chapter": The exact snake_case key from "chapters" that corresponds to the user's favorite or climax moment (or empty string if none stands out).
 4. "noul_checks": 2 to 3 additional snake_case boolean (yes/no) checks tailored to this story thread, phrased positively as clear visual questions.
@@ -1401,8 +1426,8 @@ export function compilePhotoBook(
         ...enriched,
         cullReason:
           blurProb >= config.cullThreshold
-            ? `Unintentional blur (${Math.round(blurProb * 100)}%)`
-            : `Eyes closed / awkward (${Math.round(awkwardProb * 100)}%)`,
+            ? `Unbeabsichtigte Unschärfe (${Math.round(blurProb * 100)}%)`
+            : `Geschlossene Augen / ungünstiger Moment (${Math.round(awkwardProb * 100)}%)`,
       });
     } else if (suppressedIds.has(photo.id)) {
       burstReserve.push(enriched);
@@ -1597,7 +1622,7 @@ export function compilePhotoBook(
         photos: [chosen],
         energy: chosen.meta.energy,
         chronoRank: chosen.meta.chronoRank,
-        placementReason: `Signature Full-Bleed Hero • Composition ${chosen.meta.compScore}/3 • Story ${chosen.meta.impScore}/3`,
+        placementReason: `Hauptmotiv randlos • Komposition ${chosen.meta.compScore}/3 • Geschichte ${chosen.meta.impScore}/3`,
       };
     }
 
@@ -1613,7 +1638,7 @@ export function compilePhotoBook(
         photos: [chosen],
         energy: chosen.meta.energy,
         chronoRank: chosen.meta.chronoRank,
-        placementReason: `Full Page ${isBleed ? 'Bleed' : isQuiet ? 'Quiet Solo' : 'Plate'} • Composition ${chosen.meta.compScore}/3 • Story ${chosen.meta.impScore}/3`,
+        placementReason: `Vollseite ${isBleed ? 'randlos' : isQuiet ? 'ruhiges Solo' : 'Tafel'} • Komposition ${chosen.meta.compScore}/3 • Geschichte ${chosen.meta.impScore}/3`,
       };
     }
 
@@ -1656,7 +1681,7 @@ export function compilePhotoBook(
           photos: chosen4,
           energy: 'quiet_still',
           chronoRank: chosen4[0].meta.chronoRank,
-          placementReason: `4-Up Detail Grid • Cohesive ${chosen4[0].meta.lighting.replace(/_/g, ' ')} palette`,
+          placementReason: `4er-Detailraster • Stimmige Lichtstimmung (${chosen4[0].meta.lighting.replace(/_/g, ' ')})`,
         };
       }
     }
@@ -1678,7 +1703,7 @@ export function compilePhotoBook(
             photos: window3,
             energy: window3[0].meta.energy,
             chronoRank: window3[0].meta.chronoRank,
-            placementReason: `3-Up Asymmetric (${layoutDir === 'leftHero' ? 'Tall Hero + 2' : 'Wide Hero + 2'}) • Chronological sequence`,
+            placementReason: `3er-Trio asymmetrisch (${layoutDir === 'leftHero' ? 'Hochformat-Held + 2' : 'Querformat-Held + 2'}) • Chronologische Folge`,
           };
         }
         const wideHero = nonHeroPool.find((p) => p.aspect === 'landscape');
@@ -1705,7 +1730,7 @@ export function compilePhotoBook(
               photos: trio,
               energy: hero.meta.energy,
               chronoRank: Math.min(...trio.map((p) => p.meta.chronoRank)),
-              placementReason: `3-Up Asymmetric (${layoutDir === 'leftHero' ? 'Tall Hero + 2' : 'Wide Hero + 2'}) • Cohesive story trio`,
+              placementReason: `3er-Trio asymmetrisch (${layoutDir === 'leftHero' ? 'Hochformat-Held + 2' : 'Querformat-Held + 2'}) • Stimmiges Geschichten-Trio`,
             };
           }
         }
@@ -1778,10 +1803,10 @@ export function compilePhotoBook(
             : 'mattedDiptych';
           const dirLabel =
             layoutDir === 'mattedDiptych'
-              ? 'Matted Diptych'
+              ? 'Passepartout-Diptychon'
               : layoutDir === 'sideBySide'
-              ? 'Side-by-Side'
-              : 'Stacked';
+              ? 'Nebeneinander'
+              : 'Gestapelt';
           return {
             template: 'twoUp',
             layoutDir,
@@ -1790,8 +1815,8 @@ export function compilePhotoBook(
             energy: pair[0].meta.energy,
             chronoRank: pair[0].meta.chronoRank,
             placementReason: bestPair
-              ? `2-Up ${dirLabel} • Matching ${pair[0].meta.lighting.replace(/_/g, ' ')} light`
-              : `2-Up ${dirLabel} • Chapter continuity`,
+              ? `2er ${dirLabel} • Passendes Licht (${pair[0].meta.lighting.replace(/_/g, ' ')})`
+              : `2er ${dirLabel} • Kapitel-Kontinuität`,
           };
         }
       }
@@ -1817,9 +1842,9 @@ export function compilePhotoBook(
         photos: [chosen],
         energy: chosen.meta.energy,
         chronoRank: chosen.meta.chronoRank,
-        placementReason: `Full Page ${isBleed ? 'Bleed' : isQuiet ? 'Quiet Solo' : 'Hero'} • Composition ${chosen.meta.compScore}/3 • Story ${chosen.meta.impScore}/3${
+        placementReason: `Vollseite ${isBleed ? 'randlos' : isQuiet ? 'ruhiges Solo' : 'Hauptmotiv'} • Komposition ${chosen.meta.compScore}/3 • Geschichte ${chosen.meta.impScore}/3${
           config.enforceRhythm && lastPageEnergy === 'high_energy' && chosen.meta.energy === 'quiet_still'
-            ? ' • Breathing room'
+            ? ' • Atempause'
             : ''
         }`,
       };
@@ -1868,8 +1893,8 @@ export function compilePhotoBook(
           photos: [hero],
           chronoRank: hero.meta.chronoRank,
           placementReason: hero.meta.isFavoriteHero
-            ? `Signature Favorite Spread • ${Math.round(hero.meta.favoriteProb * 100)}% match • Composition ${hero.meta.compScore}/3`
-            : `2-Page Panoramic Anchor • Gutter-safe (${hero.meta.subjectPos}) • Composition ${hero.meta.compScore}/3`,
+            ? `Lieblings-Panorama • ${Math.round(hero.meta.favoriteProb * 100)}% Treffer • Komposition ${hero.meta.compScore}/3`
+            : `2-Seiten-Panorama • Falzsicher (${hero.meta.subjectPos}) • Komposition ${hero.meta.compScore}/3`,
         });
         builtForChapter += 1;
         chapterSpreadCount[ch] += 1;
@@ -1920,7 +1945,7 @@ export function compilePhotoBook(
   const unused = candidates.filter((p) => !usedIds.has(p.id));
   const chapterSummary = activeChapters.map((ch) => ({
     key: ch,
-    label: ch.replace(/_/g, ' '),
+    label: formatChapterLabel(ch),
     totalPhotos: byChapter[ch].length,
     placedPhotos: chapterPlacedCount[ch] || 0,
     spreadsCount: chapterSpreadCount[ch] || 0,
@@ -1950,10 +1975,10 @@ export function compilePhotoBook(
 const BOOK_BINDINGS = [
   {
     id: 'ivory',
-    name: 'Ivory Plate',
-    subtitle: 'Centered serif & matte plate',
+    name: 'Elfenbein-Tafel',
+    subtitle: 'Zentrierte Serifen & matte Bildtafel',
     format: 'portrait',
-    formatLabel: 'Classic 4:5',
+    formatLabel: 'Klassisch 4:5',
     closedW: 340,
     closedH: 425,
     spreadRatio: 1.6,
@@ -1968,10 +1993,10 @@ const BOOK_BINDINGS = [
   },
   {
     id: 'vermilion',
-    name: 'Vermilion Window',
-    subtitle: 'Debossed die-cut window & poetic serif',
+    name: 'Zinnober-Fenster',
+    subtitle: 'Geprägtes Sichtfenster & poetische Serifen',
     format: 'square',
-    formatLabel: 'Square 1:1',
+    formatLabel: 'Quadrat 1:1',
     closedW: 380,
     closedH: 380,
     spreadRatio: 2.0,
@@ -1986,10 +2011,10 @@ const BOOK_BINDINGS = [
   },
   {
     id: 'index',
-    name: 'Espresso Index',
-    subtitle: 'Chapter index & lower-left plate',
+    name: 'Espresso-Index',
+    subtitle: 'Kapitelverzeichnis & Bildtafel unten links',
     format: 'tall',
-    formatLabel: 'Tall 3:4',
+    formatLabel: 'Hochformat 3:4',
     closedW: 318,
     closedH: 424,
     spreadRatio: 1.5,
@@ -2004,10 +2029,10 @@ const BOOK_BINDINGS = [
   },
   {
     id: 'cobalt',
-    name: 'Blue Archival',
-    subtitle: 'Cream-matted portrait & stacked sans',
+    name: 'Archivblau',
+    subtitle: 'Passepartout-Rahmen & feine Grotesk',
     format: 'portrait',
-    formatLabel: 'Classic 4:5',
+    formatLabel: 'Klassisch 4:5',
     closedW: 340,
     closedH: 425,
     spreadRatio: 1.6,
@@ -2022,10 +2047,10 @@ const BOOK_BINDINGS = [
   },
   {
     id: 'coastal',
-    name: 'Sky Atelier',
-    subtitle: 'Calligraphic script & upper plate',
+    name: 'Himmels-Atelier',
+    subtitle: 'Kalligrafie & obere Bildtafel',
     format: 'tall',
-    formatLabel: 'Tall 3:4',
+    formatLabel: 'Hochformat 3:4',
     closedW: 318,
     closedH: 424,
     spreadRatio: 1.5,
@@ -2041,7 +2066,7 @@ const BOOK_BINDINGS = [
 ];
 
 const STAGE_T = [0.0, 0.34, 0.67, 1.0];
-const STAGE_LABELS = ['01 Story', '02 Photos', '03 Cover & Bind', '04 Table'];
+const STAGE_LABELS = ['01 Geschichte', '02 Fotos', '03 Einband', '04 Tisch'];
 
 // Radial scatter targets around the evolving book on the pinned 100vh stage
 const SCATTER_VECTORS = [
@@ -2074,7 +2099,7 @@ export default function App() {
   // Gated Continuous Progress State (t in [0, 1], driven by process gates + wheel)
   const [activeStage, setActiveStage] = useState(0); // 0 = Story, 1 = Photos, 2 = Cover & Bind, 3 = Table
   const [unlockedStage, setUnlockedStage] = useState(0);
-  const [gateHint, setGateHint] = useState('Name your book & pick a story template to begin');
+  const [gateHint, setGateHint] = useState('Benenne dein Buch & wähle eine Vorlage zum Starten');
   const [transitionWhisper, setTransitionWhisper] = useState(null);
   const [bookBindingId, setBookBindingId] = useState('ivory');
   const [carouselDragPx, setCarouselDragPx] = useState(0);
@@ -2316,13 +2341,13 @@ export default function App() {
       const next = targetTRef.current + e.deltaY * 0.00042;
       if (next > maxT + 0.004 && unlockedStageRef.current < 3) {
         const msgs = [
-          'Name your book & click Add Your Photos to unlock the desk',
-          'Add photos or try the 16 sample photos to unlock Cover & Binding',
-          'Click Bind Book to watch Folio flip through & bind your story',
+          'Benenne dein Buch & klicke auf Deine Fotos hinzufügen',
+          'Füge Fotos hinzu oder teste die 16 Beispielfotos für den Einband',
+          'Klicke auf Buch binden, um dein Fotobuch gestalten zu lassen',
         ];
-        setGateHint(msgs[unlockedStageRef.current] || 'Complete this step to continue');
+        setGateHint(msgs[unlockedStageRef.current] || 'Schließe diesen Schritt ab, um fortzufahren');
       } else if (unlockedStageRef.current === 3) {
-        setGateHint('All stages unlocked · Scroll freely across the full craft');
+        setGateHint('Alle Schritte freigeschaltet · Scrolle frei durch den gesamten Ablauf');
       }
       targetTRef.current = clamp(next, 0, maxT);
     };
@@ -2753,7 +2778,7 @@ export default function App() {
 
   const enterFullScreen = (startIdx = 0) => {
     if (compiledBook.spreads.length === 0) {
-      showToast('Bind your prints first to open the book.', 'info');
+      showToast('Binde zuerst deine Fotos, um das Buch zu öffnen.', 'info');
       glideToStage(Math.min(2, unlockedStageRef.current));
       return;
     }
@@ -2837,7 +2862,7 @@ export default function App() {
 
   const handleGenerateLayer2 = async () => {
     if (!storyPrompt.trim()) {
-      showToast('Describe your story first.', 'error');
+      showToast('Beschreibe zuerst deine Geschichte.', 'error');
       return;
     }
     setIsGeneratingSchema(true);
@@ -2849,14 +2874,14 @@ export default function App() {
       setDisabledQuestions({});
       setChapterWeights(generated.featuredChapter ? { [generated.featuredChapter]: 3 } : {});
       setChapterSpreadDeltas({});
-      showToast(`Shaped "${generated.title}".`, 'success');
+      showToast(`„${generated.title}“ gestaltet.`, 'success');
     } catch (err) {
-      showToast(err.message || 'Could not shape chapters.', 'error');
+      showToast(err.message || 'Kapitel konnten nicht erstellt werden.', 'error');
       addDebugLog({
-        filename: 'Pass 0 Story Generator',
+        filename: 'Kapitel-Generator',
         mode: 'Gemini LLM',
-        status: err.status || 'Error',
-        message: err.message || 'Schema generation failed',
+        status: err.status || 'Fehler',
+        message: err.message || 'Kapitel-Generierung fehlgeschlagen',
         rawBody: err.rawBody || err.message || '',
       });
     } finally {
@@ -2866,7 +2891,7 @@ export default function App() {
 
   const handleTestConnection = async () => {
     if (!apiKey.trim()) {
-      showToast('Enter your Google AI Studio API key first.', 'error');
+      showToast('Bitte gib zuerst deinen Google-AI-Studio-API-Schlüssel ein.', 'error');
       return;
     }
     setTestConnState({ loading: true, result: null });
@@ -2905,7 +2930,7 @@ export default function App() {
           loading: false,
           result: { ok: true, status: response.status, latencyMs, rawBody: formattedBody, hint: null },
         });
-        showToast(`Decisions API connected (${latencyMs}ms).`, 'success');
+        showToast(`Decisions API verbunden (${latencyMs} ms).`, 'success');
       } else {
         const hint = getDiagnosticHint(response.status, rawText);
         setTestConnState({
@@ -2913,10 +2938,10 @@ export default function App() {
           result: { ok: false, status: response.status, latencyMs, rawBody: formattedBody, hint },
         });
         addDebugLog({
-          filename: 'Connection Test',
+          filename: 'Verbindungstest',
           mode: 'Decisions API',
           status: response.status,
-          message: `Test Connection failed (HTTP ${response.status})`,
+          message: `Verbindungstest fehlgeschlagen (HTTP ${response.status})`,
           rawBody: formattedBody,
           payloadSnippet: JSON.stringify(testPayload, null, 2),
         });
@@ -2954,13 +2979,13 @@ export default function App() {
     }));
     setNewQuestionKey('');
     setNewQuestionText('');
-    showToast(`Added custom check "${cleanKey}".`);
+    showToast(`Eigene Prüfung „${cleanKey}“ hinzugefügt.`);
   };
 
   const handleFileUpload = async (fileList) => {
     const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
     if (files.length === 0) return;
-    showToast(`Scattering ${files.length} print${files.length > 1 ? 's' : ''} onto the desk...`);
+    showToast(`Lege ${files.length} Foto${files.length > 1 ? 's' : ''} auf den Tisch…`);
     try {
       const batchSize = 12;
       const allProcessed = [];
@@ -2973,13 +2998,13 @@ export default function App() {
       const nextUnlock = Math.max(unlockedStageRef.current, 2);
       unlockedStageRef.current = nextUnlock;
       setUnlockedStage(nextUnlock);
-      setGateHint('Prints scattered · Scroll or click Continue to bind');
+      setGateHint('Fotos bereit · Scrolle oder klicke weiter zum Einband');
       if (targetTRef.current < STAGE_T[1]) {
         targetTRef.current = STAGE_T[1];
       }
-      showToast(`Added ${allProcessed.length} print${allProcessed.length > 1 ? 's' : ''}.`, 'success');
+      showToast(`${allProcessed.length} Foto${allProcessed.length > 1 ? 's' : ''} hinzugefügt.`, 'success');
     } catch {
-      showToast('Some photos could not be read.', 'error');
+      showToast('Einige Fotos konnten nicht gelesen werden.', 'error');
     }
   };
 
@@ -2990,17 +3015,17 @@ export default function App() {
     const nextUnlock = Math.max(unlockedStageRef.current, 2);
     unlockedStageRef.current = nextUnlock;
     setUnlockedStage(nextUnlock);
-    setGateHint('16 sample prints scattered · Continue to Binding');
-    showToast(`Scattered 16 sample prints on the desk.`, 'success');
+    setGateHint('16 Beispielfotos ausgelegt · Weiter zum Einband');
+    showToast('16 Beispielfotos auf den Tisch gelegt.', 'success');
   };
 
   const handleRunClassification = async () => {
     if (photos.length === 0) {
-      showToast('Add your photos or try the sample set first.', 'error');
+      showToast('Füge zuerst Fotos hinzu oder teste die Beispielfotos.', 'error');
       return;
     }
     if (engineMode === 'decisions' && !apiKey.trim()) {
-      showToast('Add your API key in Studio Settings to use Live Decisions API.', 'error');
+      showToast('Bitte hinterlege deinen API-Schlüssel in den Studio-Einstellungen.', 'error');
       setStudioTab('api');
       setStudioOpen(true);
       return;
@@ -3011,7 +3036,7 @@ export default function App() {
     setRefinementSummary(null);
     setClassifyProgress({ done: 0, total: photos.length });
     setPhotos((prev) => prev.map((p) => ({ ...p, status: 'queued', error: null })));
-    setGateHint('Crafting your edition · Move cursor to tilt the studio desk');
+    setGateHint('Deine Ausgabe entsteht · Bewege den Cursor zum Neigen');
 
     const snapshot = [...photos];
     const startT = currentTRef.current;
@@ -3032,8 +3057,8 @@ export default function App() {
       active: true,
       phase: 'gathering',
       progressPct: 3,
-      statusText: 'Gathering prints onto the desk…',
-      subText: `Preparing ${snapshot.length} photographs for editorial curation`,
+      statusText: 'Abzüge werden auf dem Tisch gesammelt…',
+      subText: `${snapshot.length} Fotografien werden für die Auswahl vorbereitet`,
       currentCard: snapshot[0]
         ? { id: snapshot[0].id, name: snapshot[0].name, dataUrl: snapshot[0].dataUrl, chapter: '', decision: 'studying', beatId: 0 }
         : null,
@@ -3173,8 +3198,8 @@ export default function App() {
         // Warm editorial status matching Pass 1 print sliding into the unbound cotton pages
         const phase = targetBp >= 0.36 ? 'folding' : 'curating';
         let statusText =
-          phase === 'folding' ? 'Aligning unbound signatures…' : 'Curating prints into chapters…';
-        const subText = `${completed} of ${snapshot.length} studied · ${keptTotal} selected`;
+          phase === 'folding' ? 'Bögen werden ausgerichtet…' : 'Fotos werden in Kapitel sortiert…';
+        const subText = `${completed} von ${snapshot.length} gesichtet · ${keptTotal} ausgewählt`;
 
         // Pull next real classified photo (if a large backlog built up, skip to a fresh representative photo)
         let item = null;
@@ -3194,7 +3219,7 @@ export default function App() {
           }
 
           if (phase === 'curating' && item.chapter && item.chapter !== 'other') {
-            statusText = `Curating · ${item.chapter}`;
+            statusText = `Kuratiere · ${formatChapterLabel(item.chapter)}`;
           }
 
           // First show the print briefly being studied, then glide into the book or drift aside
@@ -3309,8 +3334,8 @@ export default function App() {
         ...prev,
         phase: 'composing',
         progressPct: 64,
-        statusText: 'Opening unbound signatures…',
-        subText: 'Laying out your photographs across the cotton pages',
+        statusText: 'Ungebundene Bögen werden aufgeschlagen…',
+        subText: 'Deine Fotografien werden auf den Baumwollseiten arrangiert',
         currentCard: null,
       }));
       await new Promise((r) => setTimeout(r, 700));
@@ -3325,8 +3350,8 @@ export default function App() {
         ...prev,
         phase: 'composing',
         progressPct: 66,
-        statusText: 'Selecting the finest moments…',
-        subText: 'Choosing the sharpest expressions across your collection',
+        statusText: 'Die schönsten Momente werden gewählt…',
+        subText: 'Die schärfsten Ausdrücke aus deiner Sammlung werden hervorgehoben',
         currentCard: null,
       }));
 
@@ -3341,7 +3366,7 @@ export default function App() {
             progressPct: Math.max(prev.progressPct || 66, Math.min(76, pct)),
             subText:
               total > 0 && done > Math.floor(total / 2)
-                ? 'Setting aside similar moments so every page feels fresh'
+                ? 'Ähnliche Aufnahmen werden aussortiert, damit jede Seite frisch wirkt'
                 : prev.subText,
           }));
         },
@@ -3355,8 +3380,8 @@ export default function App() {
         ...prev,
         phase: 'composing',
         progressPct: 77,
-        statusText: 'Composing your spreads…',
-        subText: 'Balancing rhythm, light, and margins across the pages',
+        statusText: 'Doppelseiten werden komponiert…',
+        subText: 'Rhythmus, Lichtstimmung und Weißraum werden ausbalanciert',
       }));
 
       const stageBRes = await runStageBProofCritic({
@@ -3379,11 +3404,11 @@ export default function App() {
           setBindingCraft((prev) => ({
             ...prev,
             progressPct: Math.max(prev.progressPct || 77, Math.min(94, pct)),
-            statusText: pass === 1 ? 'Composing your spreads…' : 'Fine-tuning page harmony…',
+            statusText: pass === 1 ? 'Doppelseiten werden komponiert…' : 'Feinschliff der Seitenharmonie…',
             subText:
               pass === 1
-                ? 'Balancing rhythm, light, and margins across the pages'
-                : 'Arranging photographs into a natural story flow',
+                ? 'Rhythmus, Lichtstimmung und Weißraum werden ausbalanciert'
+                : 'Fotografien werden zu einem natürlichen Erzählfluss verbunden',
           }));
         },
       });
@@ -3418,8 +3443,8 @@ export default function App() {
         ...prev,
         phase: 'binding',
         progressPct: 95,
-        statusText: 'Folding finished signatures…',
-        subText: 'Gathering the composed spreads into a crisp textblock',
+        statusText: 'Fertige Bögen werden gefaltet…',
+        subText: 'Die gestalteten Doppelseiten werden zu einem Buchblock vereint',
       }));
       await new Promise((r) => setTimeout(r, 780));
 
@@ -3430,8 +3455,8 @@ export default function App() {
         ...prev,
         phase: 'binding',
         progressPct: 98,
-        statusText: `Wrapping ${activeBinding.name} cover…`,
-        subText: 'Binding the finished signatures into your hardcover',
+        statusText: `Einband „${activeBinding.name}“ wird bezogen…`,
+        subText: 'Der Buchblock wird in deinen Leineneinband gebunden',
         spreadPreview: null,
         currentCard: null,
       }));
@@ -3446,8 +3471,8 @@ export default function App() {
         ...prev,
         phase: 'embossing',
         progressPct: 100,
-        statusText: 'Embossing title & setting on the table…',
-        subText: `${storyTitle || 'Untitled'} · ${stageBRes.bestBook.stats.placed} curated plates`,
+        statusText: 'Titel wird geprägt & das Buch auf den Tisch gelegt…',
+        subText: `${storyTitle || 'Ohne Titel'} · ${stageBRes.bestBook.stats.placed} kuratierte Tafeln`,
         spreadPreview: null,
         currentCard: null,
       }));
@@ -3461,8 +3486,8 @@ export default function App() {
       const nextUnlock = Math.max(unlockedStageRef.current, 3);
       unlockedStageRef.current = nextUnlock;
       setUnlockedStage(nextUnlock);
-      setGateHint('All stages unlocked · Scroll freely or click the book to open');
-      showToast('Book bound & resting on the table.', 'success');
+      setGateHint('Alle Schritte freigeschaltet · Scrolle frei oder klicke das Buch zum Öffnen');
+      showToast('Buch gebunden & bereit auf dem Tisch.', 'success');
     } else {
       bindingCraftRef.current.active = false;
       setBindingCraft((prev) => ({ ...prev, active: false, phase: 'idle' }));
@@ -3498,7 +3523,7 @@ export default function App() {
     a.download = `folio-${storyTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Exported book layout JSON.', 'success');
+    showToast('Buch-Layout als JSON exportiert.', 'success');
   };
 
   const rawDecisionsPayload = useMemo(() => {
@@ -3539,7 +3564,7 @@ export default function App() {
     const criteria = layer2Questions?.story_chapter?.criteria || {};
     return Object.entries(criteria)
       .filter(([k]) => k !== 'other')
-      .map(([key, desc]) => ({ key, label: key.replace(/_/g, ' '), desc }));
+      .map(([key, desc]) => ({ key, label: formatChapterLabel(key), desc }));
   }, [layer2Questions]);
 
   // Select up to 10 evenly distributed photos for the radial loose-print scatter around the evolving book
@@ -3565,13 +3590,13 @@ export default function App() {
       return (
         <div className="w-full h-full flex flex-col items-center justify-center bg-[#FAF8F4] text-[#B5B0A8] p-6 select-none">
           <div className="w-8 h-px bg-[#DFDBD3] mb-3" />
-          <span className="font-serif italic text-xs tracking-wide">Chapter Pause</span>
+          <span className="font-serif italic text-xs tracking-wide">Kapitelpause</span>
           <span className="text-[10px] mt-1 tracking-widest uppercase">{pageNum}</span>
         </div>
       );
     }
 
-    const chapterLabel = page.chapter.replace(/_/g, ' ');
+    const chapterLabel = formatChapterLabel(page.chapter);
     const isBleed = page.template === 'fullPage' && page.styleVariant === 'bleed' && page.photos[0];
 
     if (isBleed) {
@@ -3613,10 +3638,10 @@ export default function App() {
               : page.template === 'threeUp'
               ? 'Trio'
               : page.template === 'twoUp'
-              ? 'Diptych'
+              ? 'Diptychon'
               : page.styleVariant === 'quietSolo'
-              ? 'Study'
-              : 'Plate'}
+              ? 'Studie'
+              : 'Tafel'}
           </span>
         </div>
 
@@ -3641,7 +3666,7 @@ export default function App() {
                 <div className="absolute bottom-2 left-2 right-2 bg-[#1C1917]/80 backdrop-blur-xs text-white text-[10px] px-2.5 py-1.5 rounded">
                   <div className="font-medium truncate">{page.photos[0].name}</div>
                   <div className="text-[#E7E5E0] text-[9px]">
-                    Comp {page.photos[0].meta.compScore}/3 • Story {page.photos[0].meta.impScore}/3 • Anchor{' '}
+                    Komposition {page.photos[0].meta.compScore}/3 • Geschichte {page.photos[0].meta.impScore}/3 • Fokus{' '}
                     {page.photos[0].meta.objectPosition}
                   </div>
                 </div>
@@ -3728,7 +3753,7 @@ export default function App() {
                   />
                   {showArtDirectorOverlay && (
                     <div className="absolute bottom-1.5 left-1.5 right-1.5 bg-[#1C1917]/80 text-white text-[9px] px-2 py-1 rounded truncate">
-                      {p.meta.shotScale.replace(/_/g, ' ')} • Anchor {p.meta.objectPosition}
+                      {p.meta.shotScale.replace(/_/g, ' ')} • Fokus {p.meta.objectPosition}
                     </div>
                   )}
                 </div>
@@ -3821,7 +3846,7 @@ export default function App() {
     in3DModel = false,
   } = {}) => {
     const isBound = compiledBook.spreads.length > 0;
-    const rawTitle = (storyTitle || 'Untitled').trim();
+    const rawTitle = (storyTitle || 'Ohne Titel').trim();
     const words = rawTitle.split(/\s+/).filter(Boolean);
     const yearStr = String(new Date().getFullYear());
     const isWrapping = craftPhase === 'wrapping' || craftPhase === 'binding';
@@ -3895,10 +3920,10 @@ export default function App() {
       ].filter(Boolean);
     })();
 
-    const firstChapterLabel = storyChaptersList[0]?.label || 'Folio Edition';
+    const firstChapterLabel = storyChaptersList[0]?.label || 'Folio-Ausgabe';
     const editionMeta = isBound
-      ? `${compiledBook.spreads.length} Spreads`
-      : `${storyChaptersList.length} Chapters`;
+      ? `${compiledBook.spreads.length} Doppelseiten`
+      : `${storyChaptersList.length} Kapitel`;
 
     return (
       <div
@@ -4066,7 +4091,7 @@ export default function App() {
               <ol className="shrink-0 max-w-[47%] space-y-[3px] text-[9.5px] sm:text-[10.5px] leading-tight">
                 {(storyChaptersList.length > 0
                   ? storyChaptersList.slice(0, 7)
-                  : [{ key: '1', label: 'Introduction' }]
+                  : [{ key: '1', label: 'Einleitung' }]
                 ).map((ch, i) => (
                   <li key={ch.key} className="flex items-baseline gap-1.5">
                     <span className="text-[7.5px] opacity-65 font-mono">({i + 1})</span>
@@ -4175,7 +4200,7 @@ export default function App() {
         {onOpen && (
           <div className="pointer-events-none absolute bottom-3 right-3 z-20 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#1C1917]/75 backdrop-blur-xs text-[#FAF8F4] font-mono text-[9px] tracking-[0.16em] uppercase shadow-md">
-              <span>{isBound ? 'Open Book' : 'Bind First'}</span>
+              <span>{isBound ? 'Buch öffnen' : 'Zuerst binden'}</span>
               <ChevronRight className="w-2.5 h-2.5" />
             </span>
           </div>
@@ -4241,7 +4266,7 @@ export default function App() {
                 <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between bg-[#1C1917]/80 backdrop-blur-xs text-white px-4 py-2 rounded-lg text-xs">
                   <div className="min-w-0 pr-3">
                     <span className="uppercase tracking-wider text-[10px] text-[#E5B278] font-medium">
-                      Panoramic • {spread.chapter.replace(/_/g, ' ')}
+                      Panorama • {formatChapterLabel(spread.chapter)}
                     </span>
                     <div className="truncate mt-0.5 text-[11px]">{spread.placementReason}</div>
                   </div>
@@ -4270,14 +4295,14 @@ export default function App() {
             type="button"
             onClick={() => setCurrentSpreadIdx((i) => Math.max(-1, i - 1))}
             disabled={idx <= -1}
-            aria-label="Previous spread"
+            aria-label="Vorherige Doppelseite"
             className="absolute inset-y-0 left-0 w-1/4 z-10 cursor-w-resize disabled:cursor-default focus:outline-none"
           />
           <button
             type="button"
             onClick={() => setCurrentSpreadIdx((i) => Math.min(compiledBook.spreads.length - 1, i + 1))}
             disabled={idx >= compiledBook.spreads.length - 1}
-            aria-label="Next spread"
+            aria-label="Nächste Doppelseite"
             className="absolute inset-y-0 right-0 w-1/4 z-10 cursor-e-resize disabled:cursor-default focus:outline-none"
           />
         </div>
@@ -4404,7 +4429,7 @@ export default function App() {
       {isDragActive && (
         <div className="pointer-events-none fixed inset-4 z-40 rounded-3xl border-2 border-dashed border-[#B86B4B] bg-[#FAF8F4]/35 backdrop-blur-[2px] flex items-center justify-center">
           <div className="px-6 py-3 rounded-full bg-[#23201D] text-[#FAF8F4] font-serif text-lg shadow-xl">
-            Drop your photos onto the studio desk
+            Lege deine Fotos auf den Ateliertisch
           </div>
         </div>
       )}
@@ -4427,7 +4452,7 @@ export default function App() {
               }}
               type="button"
               onClick={() => photo && setInspectedPhotoId(photo.id)}
-              title={photo ? photo.name : 'Awaiting photos'}
+              title={photo ? photo.name : 'Warte auf Fotos'}
               className={`absolute left-[58%] top-[49%] w-28 sm:w-36 will-change-transform ${
                 photo ? 'cursor-pointer' : 'cursor-default'
               }`}
@@ -4599,12 +4624,12 @@ export default function App() {
                       sp.rightPhotos,
                       sp.rightLayout,
                       sp.rightLayout === 'mattedDiptych'
-                        ? 'Diptych'
+                        ? 'Diptychon'
                         : sp.rightLayout === 'threeUp'
                         ? 'Trio'
                         : sp.rightLayout === 'stacked'
-                        ? 'Pair'
-                        : 'Plate'
+                        ? 'Paar'
+                        : 'Tafel'
                     )}
                   {/* Left gutter crease shadow */}
                   <div
@@ -4835,8 +4860,8 @@ export default function App() {
           type="button"
           onClick={() => setStudioOpen(true)}
           className="pointer-events-auto relative w-9 h-9 rounded-full bg-[#FAF8F4]/85 backdrop-blur-md hover:bg-white border border-black/10 shadow-xs flex items-center justify-center text-[#44403C] transition-colors"
-          aria-label="Studio settings"
-          title="Studio & API Settings"
+          aria-label="Studio-Einstellungen"
+          title="Studio- & API-Einstellungen"
         >
           <Sliders className="w-4 h-4" />
           {debugLogs.length > 0 && (
@@ -4951,7 +4976,7 @@ export default function App() {
                   e.stopPropagation();
                   setBookBindingId(b.id);
                 }}
-                aria-label={`Select ${b.name} template`}
+                aria-label={`Vorlage ${b.name} auswählen`}
                 className="group absolute left-[58%] sm:left-[60%] top-[48%] text-left focus:outline-none"
                 style={{
                   width: `${b.closedW || 340}px`,
@@ -4988,7 +5013,7 @@ export default function App() {
                 e.stopPropagation();
                 stepBindingCarousel(-1);
               }}
-              aria-label="Previous book edition"
+              aria-label="Vorherige Buchausgabe"
               className="pointer-events-auto w-8 h-8 rounded-full bg-[#FAF8F4]/88 backdrop-blur-md border border-black/10 shadow-sm hover:bg-white flex items-center justify-center text-[#23201D] transition-all hover:scale-105"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -5006,7 +5031,7 @@ export default function App() {
                       setBookBindingId(b.id);
                     }}
                     title={b.name}
-                    aria-label={`Select ${b.name} template`}
+                    aria-label={`Vorlage ${b.name} auswählen`}
                     aria-pressed={selected}
                     className={`h-1.5 rounded-full transition-all duration-300 ${
                       selected ? 'w-5 bg-[#23201D]' : 'w-1.5 bg-[#23201D]/25 hover:bg-[#23201D]/55'
@@ -5022,7 +5047,7 @@ export default function App() {
                 e.stopPropagation();
                 stepBindingCarousel(1);
               }}
-              aria-label="Next book edition"
+              aria-label="Nächste Buchausgabe"
               className="pointer-events-auto w-8 h-8 rounded-full bg-[#FAF8F4]/88 backdrop-blur-md border border-black/10 shadow-sm hover:bg-white flex items-center justify-center text-[#23201D] transition-all hover:scale-105"
             >
               <ChevronRight className="w-4 h-4" />
@@ -5086,14 +5111,14 @@ export default function App() {
                     className="w-full h-full object-cover"
                   />
                   {bindingCraft.currentCard.chapter && bindingCraft.currentCard.chapter !== 'other' && (
-                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-[#23201D]/78 backdrop-blur-xs text-[#FAF8F4] font-mono text-[9px] uppercase tracking-wider capitalize">
-                      {bindingCraft.currentCard.chapter}
+                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-[#23201D]/78 backdrop-blur-xs text-[#FAF8F4] font-mono text-[9px] uppercase tracking-wider">
+                      {formatChapterLabel(bindingCraft.currentCard.chapter)}
                     </span>
                   )}
                   {bindingCraft.currentCard.decision === 'culled' && (
                     <span className="absolute inset-0 bg-[#23201D]/30 flex items-center justify-center">
                       <span className="px-2.5 py-0.5 rounded-full bg-[#FAF8F4]/90 text-[#6E685F] font-mono text-[9px] uppercase tracking-widest">
-                        Set Aside
+                        Beiseite
                       </span>
                     </span>
                   )}
@@ -5128,7 +5153,19 @@ export default function App() {
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10px] tracking-[0.22em] uppercase text-[#B86B4B] flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#B86B4B] animate-pulse" />
-                <span>Atelier · {bindingCraft.phase}</span>
+                <span>
+                  Atelier ·{' '}
+                  {{
+                    gathering: 'Sammeln',
+                    curating: 'Kuratieren',
+                    folding: 'Falten',
+                    composing: 'Gestalten',
+                    binding: 'Binden',
+                    wrapping: 'Einschlagen',
+                    embossing: 'Prägen',
+                    idle: 'Bereit',
+                  }[bindingCraft.phase] || bindingCraft.phase}
+                </span>
               </span>
               <span className="font-mono text-[10px] text-[#7A746B]">
                 {Math.min(100, Math.max(3, bindingCraft.progressPct || 3))}%
@@ -5137,7 +5174,7 @@ export default function App() {
 
             <div className="space-y-1">
               <h2 className="font-serif italic text-xl leading-snug text-[#23201D]">
-                {bindingCraft.statusText || 'Curating your story…'}
+                {bindingCraft.statusText || 'Deine Geschichte wird kuratiert…'}
               </h2>
               <p className="text-xs text-[#6E685F]">{bindingCraft.subText}</p>
             </div>
@@ -5160,17 +5197,17 @@ export default function App() {
                   bindingCraft.recentChapters.map((ch) => (
                     <span
                       key={ch}
-                      className="px-2 py-0.5 rounded-full bg-[#EFECE5] text-[#44403C] capitalize truncate max-w-[120px]"
+                      className="px-2 py-0.5 rounded-full bg-[#EFECE5] text-[#44403C] truncate max-w-[120px]"
                     >
-                      {ch}
+                      {formatChapterLabel(ch)}
                     </span>
                   ))
                 ) : (
-                  <span className="text-[#9A9389]">Reading frames &amp; chapters…</span>
+                  <span className="text-[#9A9389]">Lese Bilder &amp; Kapitel…</span>
                 )}
               </div>
               <span className="shrink-0">
-                {bindingCraft.keptCount} kept{bindingCraft.culledCount > 0 ? ` · ${bindingCraft.culledCount} aside` : ''}
+                {bindingCraft.keptCount} gewählt{bindingCraft.culledCount > 0 ? ` · ${bindingCraft.culledCount} beiseite` : ''}
               </span>
             </div>
           </div>
@@ -5180,13 +5217,13 @@ export default function App() {
             <>
               <div className="space-y-1.5">
                 <div className="font-mono text-[10px] tracking-[0.22em] uppercase text-[#8A837A]">
-                  Folio · Photo Book Atelier
+                  Folio · Fotobuch-Atelier
                 </div>
                 <h1 className="font-serif text-2xl sm:text-[28px] font-normal leading-[1.18] text-[#23201D]">
-                  Turn your photos into a quiet, bound book.
+                  Verwandle deine Fotos in ein ruhiges, gebundenes Buch.
                 </h1>
                 <p className="text-xs text-[#6E685F] leading-relaxed">
-                  Give your book a title and tell Folio what kind of story it is—we’ll group the chapters, select the sharpest frames, and lay out every spread.
+                  Gib deinem Buch einen Titel und verrate Folio, welche Geschichte es erzählt – wir ordnen die Kapitel, wählen die stärksten Bilder und gestalten jede Doppelseite.
                 </p>
               </div>
 
@@ -5194,14 +5231,14 @@ export default function App() {
                 {/* 1. Book Title */}
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-[0.18em] text-[#8A837A]">
-                    1 · Book Title
+                    1 · Buchtitel
                   </label>
                   <input
                     type="text"
                     value={storyTitle}
                     onChange={(e) => setStoryTitle(e.target.value)}
-                    aria-label="Book title"
-                    placeholder="e.g. Summer in Lisbon"
+                    aria-label="Buchtitel"
+                    placeholder="z. B. Sommer in Lissabon"
                     className="w-full bg-transparent border-b border-black/20 focus:border-[#23201D] py-1.5 font-serif text-xl text-[#23201D] focus:outline-none transition-colors"
                   />
                 </div>
@@ -5210,14 +5247,14 @@ export default function App() {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8A837A]">
-                      2 · Story Chapters
+                      2 · Kapitel der Geschichte
                     </span>
                     <button
                       type="button"
                       onClick={() => setChaptersExpanded((v) => !v)}
                       className="inline-flex items-center gap-1 font-mono text-[10px] text-[#6E685F] hover:text-[#23201D]"
                     >
-                      <span>{storyChaptersList.length} chapters</span>
+                      <span>{storyChaptersList.length} Kapitel</span>
                       {chaptersExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                     </button>
                   </div>
@@ -5237,7 +5274,7 @@ export default function App() {
                               : 'bg-white/75 text-[#5C574F] border-black/12 hover:border-[#23201D]'
                           }`}
                         >
-                          {preset.id === 'everyday' ? 'Everyday Week' : preset.name}
+                          {preset.id === 'everyday' ? 'Alltagswoche' : preset.name}
                         </button>
                       );
                     })}
@@ -5252,7 +5289,7 @@ export default function App() {
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && storyPrompt.trim()) handleGenerateLayer2();
                       }}
-                      placeholder='Or describe your own event (e.g. "10 days in Kyoto")…'
+                      placeholder='Oder beschreibe deinen Anlass (z. B. „10 Tage in Kyoto“)…'
                       className="flex-1 min-w-0 bg-transparent text-xs text-[#23201D] placeholder:text-[#9A9389] focus:outline-none py-1"
                     />
                     <button
@@ -5262,7 +5299,7 @@ export default function App() {
                       className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#23201D] disabled:opacity-25 text-white text-[10px] font-mono uppercase tracking-wider"
                     >
                       {isGeneratingSchema ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-                      <span>Generate</span>
+                      <span>Erstellen</span>
                     </button>
                   </div>
 
@@ -5283,14 +5320,14 @@ export default function App() {
                             key={ch.key}
                             type="button"
                             onClick={() => cycleChapterWeight(ch.key)}
-                            title="Tap to adjust chapter emphasis"
+                            title="Tippen, um die Gewichtung dieses Kapitels anzupassen"
                             className="w-full flex items-center justify-between py-1 text-xs"
                           >
                             <span className="flex items-baseline gap-2 min-w-0">
                               <span className="font-mono text-[10px] text-[#9E978D]">
                                 {String(idx + 1).padStart(2, '0')}
                               </span>
-                              <span className="font-serif capitalize truncate text-[#2C2824]">{ch.label}</span>
+                              <span className="font-serif truncate text-[#2C2824]">{ch.label}</span>
                             </span>
                             <span className="inline-flex items-center gap-1 shrink-0">
                               {[1, 2, 3].map((dot) => (
@@ -5314,12 +5351,12 @@ export default function App() {
                 type="button"
                 disabled={!storyTitle.trim()}
                 onClick={() => {
-                  setGateHint('Drop photos onto the studio desk or try 16 sample photos');
-                  glideToStage(1, 1, 'Clearing the studio desk for your photos…');
+                  setGateHint('Ziehe Fotos auf den Ateliertisch oder probiere 16 Beispielfotos');
+                  glideToStage(1, 1, 'Der Ateliertisch wird für deine Fotos vorbereitet…');
                 }}
                 className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-full bg-[#23201D] hover:bg-[#38332E] disabled:opacity-35 text-[#FAF8F4] text-xs font-medium tracking-wide transition-colors"
               >
-                <span>Add Your Photos</span>
+                <span>Fotos hinzufügen</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </>
@@ -5329,13 +5366,13 @@ export default function App() {
             <>
               <div className="space-y-1">
                 <div className="font-mono text-[10px] tracking-[0.22em] uppercase text-[#8A837A]">
-                  Stage 02 · Gather Photos
+                  Schritt 02 · Fotos sammeln
                 </div>
                 <h2 className="font-serif text-2xl font-normal leading-tight text-[#23201D]">
-                  {photos.length === 0 ? 'Lay your photos on the desk.' : `${photos.length} photos ready on the desk.`}
+                  {photos.length === 0 ? 'Lege deine Fotos auf den Tisch.' : `${photos.length} Fotos liegen bereit.`}
                 </h2>
                 <p className="text-xs text-[#6E685F] leading-relaxed">
-                  Drop a folder of photos anywhere on the studio table—or try 16 sample photos to preview the craft.
+                  Ziehe einen Ordner mit Fotos irgendwo auf den Ateliertisch – oder probiere 16 Beispielfotos aus.
                 </p>
               </div>
 
@@ -5346,7 +5383,7 @@ export default function App() {
                   className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-full bg-[#23201D] hover:bg-[#38332E] text-white text-xs font-medium transition-colors"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>{photos.length === 0 ? 'Choose Photos' : 'Add More'}</span>
+                  <span>{photos.length === 0 ? 'Fotos auswählen' : 'Weitere hinzufügen'}</span>
                 </button>
 
                 {photos.length === 0 ? (
@@ -5356,7 +5393,7 @@ export default function App() {
                     className="inline-flex items-center gap-1.5 py-2.5 px-4 rounded-full bg-[#EFECE5] hover:bg-[#E5E0D6] text-[#23201D] text-xs font-medium transition-colors"
                   >
                     <ImageIcon className="w-3.5 h-3.5 text-[#B86B4B]" />
-                    <span>Try Samples</span>
+                    <span>Beispiele testen</span>
                   </button>
                 ) : (
                   <>
@@ -5366,7 +5403,7 @@ export default function App() {
                       className="inline-flex items-center gap-1.5 py-2.5 px-3.5 rounded-full bg-[#EFECE5] hover:bg-[#E5E0D6] text-[#23201D] text-xs font-medium transition-colors"
                     >
                       <Layers className="w-3.5 h-3.5" />
-                      <span>All ({photos.length})</span>
+                      <span>Alle ({photos.length})</span>
                     </button>
                     <button
                       type="button"
@@ -5374,7 +5411,7 @@ export default function App() {
                         setPhotos([]);
                         setVisiblePhotoCount(36);
                       }}
-                      title="Clear photos"
+                      title="Fotos entfernen"
                       className="w-9 h-9 rounded-full bg-[#EFECE5] hover:bg-red-50 hover:text-red-600 flex items-center justify-center text-[#6E685F]"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -5387,12 +5424,12 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    setGateHint('Swipe or click any book edition · Click Bind Book when ready');
-                    glideToStage(2, 2, 'Aligning pages & preparing the cover…');
+                    setGateHint('Wische oder klicke eine Buchausgabe · Klicke auf „Buch binden“, wenn du bereit bist');
+                    glideToStage(2, 2, 'Bögen werden ausgerichtet & Einband vorbereitet…');
                   }}
                   className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-full bg-[#B86B4B] hover:bg-[#A25B3E] text-white text-xs font-medium transition-colors"
                 >
-                  <span>Choose Cover &amp; Bind</span>
+                  <span>Einband wählen &amp; binden</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               )}
@@ -5404,7 +5441,7 @@ export default function App() {
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[10px] tracking-[0.22em] uppercase text-[#8A837A]">
-                    Stage 03 · Edition &amp; Binding
+                    Schritt 03 · Ausgabe &amp; Einband
                   </span>
                   <span className="font-mono text-[10px] tracking-[0.14em] uppercase px-2 py-0.5 rounded-full bg-[#EFECE5] text-[#5C574F]">
                     {activeBinding.formatLabel}
@@ -5414,7 +5451,7 @@ export default function App() {
                   {activeBinding.name}
                 </h2>
                 <p className="text-xs text-[#6E685F] leading-relaxed">
-                  {activeBinding.subtitle}. Drag, swipe, or click any book on the desk to browse editions.
+                  {activeBinding.subtitle}. Ziehe, wische oder klicke ein Buch auf dem Tisch, um die Ausgaben zu entdecken.
                 </p>
               </div>
 
@@ -5425,16 +5462,16 @@ export default function App() {
                     type="button"
                     onClick={() => updateTargetSpreads(bookConfig.targetSpreads - 2)}
                     className="w-7 h-7 rounded-full hover:bg-white flex items-center justify-center text-[#23201D]"
-                    aria-label="Fewer spreads"
+                    aria-label="Weniger Doppelseiten"
                   >
                     <Minus className="w-3 h-3" />
                   </button>
-                  <span className="px-2 font-mono text-[11px]">{bookConfig.targetSpreads} sp</span>
+                  <span className="px-2 font-mono text-[11px]">{bookConfig.targetSpreads} DS</span>
                   <button
                     type="button"
                     onClick={() => updateTargetSpreads(bookConfig.targetSpreads + 2)}
                     className="w-7 h-7 rounded-full hover:bg-white flex items-center justify-center text-[#23201D]"
-                    aria-label="More spreads"
+                    aria-label="Mehr Doppelseiten"
                   >
                     <Plus className="w-3 h-3" />
                   </button>
@@ -5442,11 +5479,11 @@ export default function App() {
 
                 <div className="flex items-center gap-1">
                   {[
-                    { key: 'twoPageSpread', label: 'Panoramic' },
-                    { key: 'fullPage', label: 'Full Page' },
-                    { key: 'twoUp', label: 'Diptych' },
-                    { key: 'threeUp', label: '3-Up Trio' },
-                    { key: 'fourUp', label: '4-Grid' },
+                    { key: 'twoPageSpread', label: 'Panorama' },
+                    { key: 'fullPage', label: 'Vollseite' },
+                    { key: 'twoUp', label: 'Diptychon' },
+                    { key: 'threeUp', label: '3er-Trio' },
+                    { key: 'fourUp', label: '4er-Raster' },
                   ].map((tpl) => {
                     const active = bookConfig.templates[tpl.key];
                     return (
@@ -5484,7 +5521,7 @@ export default function App() {
                 }}
               >
                 <BookOpen className="w-3.5 h-3.5" />
-                <span>{compiledBook.spreads.length > 0 ? 'Re-Bind Book' : 'Bind Book'}</span>
+                <span>{compiledBook.spreads.length > 0 ? 'Buch neu binden' : 'Buch binden'}</span>
               </button>
             </>
           )}
@@ -5493,13 +5530,13 @@ export default function App() {
             <>
               <div className="space-y-1">
                 <div className="font-mono text-[10px] tracking-[0.22em] uppercase text-[#8A837A]">
-                  Stage 04 · Finished Edition
+                  Schritt 04 · Fertige Ausgabe
                 </div>
                 <h2 className="font-serif text-2xl font-normal leading-tight text-[#23201D]">
-                  {storyTitle || 'Untitled'}
+                  {storyTitle || 'Ohne Titel'}
                 </h2>
                 <p className="text-xs text-[#6E685F] leading-relaxed">
-                  {compiledBook.spreads.length} spreads · {compiledBook.stats.placed} curated plates. Click the resting book to open full screen, or scroll back to revisit the craft.
+                  {compiledBook.spreads.length} Doppelseiten · {compiledBook.stats.placed} kuratierte Tafeln. Klicke auf das Buch auf dem Tisch, um es im Vollbild zu öffnen, oder scrolle zurück.
                 </p>
               </div>
 
@@ -5514,12 +5551,12 @@ export default function App() {
                   }}
                 >
                   <Maximize2 className="w-3.5 h-3.5" />
-                  <span>Open Book Full Screen</span>
+                  <span>Buch im Vollbild öffnen</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleExportJSON}
-                  title="Export JSON"
+                  title="JSON exportieren"
                   className="w-10 h-10 rounded-full bg-[#EFECE5] hover:bg-[#E5E0D6] text-[#23201D] flex items-center justify-center transition-colors"
                 >
                   <Download className="w-4 h-4" />
@@ -5556,8 +5593,8 @@ export default function App() {
           <div className="w-full max-w-4xl max-h-[85vh] bg-[#FAF8F4] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-[#E6E1D8] flex items-center justify-between">
               <div>
-                <h3 className="font-serif text-lg">All Loose Prints ({photos.length})</h3>
-                <p className="text-xs text-[#8A847C]">Click any print to inspect its classification scores.</p>
+                <h3 className="font-serif text-lg">Alle losen Abzüge ({photos.length})</h3>
+                <p className="text-xs text-[#8A847C]">Klicke auf einen Abzug, um die Bewertungen einzusehen.</p>
               </div>
               <button
                 type="button"
@@ -5603,7 +5640,7 @@ export default function App() {
                     onClick={() => setVisiblePhotoCount((c) => c + 48)}
                     className="px-5 py-2 rounded-full bg-white border border-[#E5E0D6] hover:border-[#23201D] text-xs font-medium"
                   >
-                    +{photos.length - visiblePhotoCount} more
+                    +{photos.length - visiblePhotoCount} weitere
                   </button>
                 </div>
               )}
@@ -5740,13 +5777,13 @@ export default function App() {
           <div className="reader-chrome-in flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <span className="font-serif text-base sm:text-lg truncate opacity-90">
-                {storyTitle || 'Untitled'}
+                {storyTitle || 'Ohne Titel'}
               </span>
               <div className="flex items-center bg-white/10 p-0.5 rounded-full">
                 <button
                   type="button"
                   onClick={() => setViewMode('spread')}
-                  title="Book spreads"
+                  title="Doppelseiten"
                   className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
                     viewMode === 'spread' ? 'bg-white text-[#181614]' : 'text-white/70 hover:text-white'
                   }`}
@@ -5756,7 +5793,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setViewMode('flatplan')}
-                  title="Flatplan overview"
+                  title="Seitenübersicht"
                   className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
                     viewMode === 'flatplan' ? 'bg-white text-[#181614]' : 'text-white/70 hover:text-white'
                   }`}
@@ -5770,7 +5807,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleExportJSON}
-                title="Export JSON"
+                title="JSON exportieren"
                 className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
               >
                 <Download className="w-4 h-4" />
@@ -5778,8 +5815,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={exitFullScreen}
-                aria-label="Close book"
-                title="Close book"
+                aria-label="Buch schließen"
+                title="Buch schließen"
                 className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
               >
                 <Minimize2 className="w-4 h-4" />
@@ -5794,7 +5831,7 @@ export default function App() {
                 onClick={() => setCurrentSpreadIdx((i) => Math.max(-1, i - 1))}
                 disabled={currentSpreadIdx <= -1}
                 className="hidden md:flex absolute left-0 z-10 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-15 items-center justify-center transition-colors"
-                aria-label="Previous"
+                aria-label="Vorherige"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
@@ -5827,7 +5864,7 @@ export default function App() {
                 }
                 disabled={currentSpreadIdx >= compiledBook.spreads.length - 1}
                 className="hidden md:flex absolute right-0 z-10 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-15 items-center justify-center transition-colors"
-                aria-label="Next"
+                aria-label="Nächste"
               >
                 <ChevronRight className="w-5 h-5" />
               </button>
@@ -5880,8 +5917,8 @@ export default function App() {
                       </div>
                     </div>
                     <div className="mt-2.5 flex items-center justify-between px-0.5 text-xs">
-                      <span className="font-serif capitalize text-white/90">
-                        {sp.chapter.replace(/_/g, ' ')}
+                      <span className="font-serif text-white/90">
+                        {formatChapterLabel(sp.chapter)}
                       </span>
                       <span className="font-mono text-[11px] text-white/50">
                         {idx * 2 + 1}–{idx * 2 + 2}
@@ -5908,7 +5945,7 @@ export default function App() {
                     : 'text-white/65 hover:text-white hover:bg-white/10'
                 }`}
               >
-                Cover
+                Einband
               </button>
               {compiledBook.chapterSummary.map((ch) => {
                 const firstIdx = compiledBook.spreads.findIndex((s) => s.chapter === ch.key);
@@ -5978,7 +6015,7 @@ export default function App() {
               </button>
               <span>
                 {currentSpreadIdx === -1
-                  ? 'Cover'
+                  ? 'Einband'
                   : `${activeSpreadIdxSafe + 1} / ${compiledBook.spreads.length}`}
               </span>
               <button
@@ -6005,9 +6042,9 @@ export default function App() {
             {/* Drawer Header */}
             <div className="px-6 pt-5 pb-3 border-b border-[#E6E2DA] flex items-center justify-between">
               <div>
-                <h3 className="font-serif text-xl font-medium">Studio &amp; Advanced</h3>
+                <h3 className="font-serif text-xl font-medium">Studio &amp; Erweitert</h3>
                 <p className="text-xs text-[#8A847C]">
-                  Engine setup, AI classification questions, cost tracker, and logs.
+                  Analyse-Engine, KI-Fragen, Kostenübersicht und Protokoll.
                 </p>
               </div>
               <button onClick={() => setStudioOpen(false)} className="p-1.5 rounded-full hover:bg-[#F7F5F0]">
@@ -6018,9 +6055,9 @@ export default function App() {
             {/* Drawer Tabs */}
             <div className="px-6 pt-3 border-b border-[#E6E2DA] flex items-center gap-4">
               {[
-                { id: 'api', label: 'API & Cost' },
-                { id: 'schema', label: `Questions (${Object.keys(activeQuestions).length})` },
-                { id: 'logs', label: `Logs${debugLogs.length ? ` (${debugLogs.length})` : ''}` },
+                { id: 'api', label: 'API & Kosten' },
+                { id: 'schema', label: `Fragen (${Object.keys(activeQuestions).length})` },
+                { id: 'logs', label: `Protokoll${debugLogs.length ? ` (${debugLogs.length})` : ''}` },
               ].map((t) => (
                 <button
                   key={t.id}
@@ -6043,23 +6080,23 @@ export default function App() {
                   {/* Engine Selector */}
                   <div className="space-y-2">
                     <div className="text-xs font-semibold uppercase tracking-wider text-[#8A847C]">
-                      Classification Engine
+                      Klassifizierungs-Engine
                     </div>
                     {[
                       {
                         id: 'decisions',
                         title: 'Live Gemini Decisions API (gemini-decision-1)',
-                        desc: 'Fast, calibrated scoring with 0 output tokens (~$0.10 / 1M input tokens).',
+                        desc: 'Schnelle, kalibrierte Bewertung mit 0 Ausgabe-Tokens (~0,10 $ / 1 Mio. Eingabe-Tokens).',
                       },
                       {
                         id: 'gemini_vision',
                         title: 'Gemini Vision Fallback (gemini-3-flash-preview)',
-                        desc: 'Structured JSON output via generateContent.',
+                        desc: 'Strukturierte JSON-Ausgabe über generateContent.',
                       },
                       {
                         id: 'simulator',
-                        title: 'Offline Demo Simulator',
-                        desc: 'Instant local scores for testing layouts without API calls.',
+                        title: 'Offline-Demo-Simulator',
+                        desc: 'Sofortige lokale Bewertungen zum Testen von Layouts ohne API-Aufrufe.',
                       },
                     ].map((opt) => (
                       <button
@@ -6084,7 +6121,7 @@ export default function App() {
                   {/* API Key + Test Connection */}
                   <div className="space-y-2.5">
                     <div className="text-xs font-semibold uppercase tracking-wider text-[#8A847C]">
-                      Google AI Studio API Key
+                      Google AI Studio API-Schlüssel
                     </div>
                     <div className="flex items-center gap-2">
                       <input
@@ -6104,7 +6141,7 @@ export default function App() {
                         ) : (
                           <Wifi className="w-3.5 h-3.5" />
                         )}
-                        <span>Test</span>
+                        <span>Testen</span>
                       </button>
                     </div>
                     {testConnState.result && (
@@ -6116,7 +6153,7 @@ export default function App() {
                         }`}
                       >
                         <div className="flex items-center justify-between font-medium">
-                          <span>{testConnState.result.ok ? 'Connected' : 'Connection Failed'}</span>
+                          <span>{testConnState.result.ok ? 'Verbunden' : 'Verbindung fehlgeschlagen'}</span>
                           <span className="font-mono text-[11px]">
                             HTTP {testConnState.result.status} • {testConnState.result.latencyMs}ms
                           </span>
@@ -6133,7 +6170,7 @@ export default function App() {
                         onChange={(e) => setSaveKeyToStorage(e.target.checked)}
                         className="accent-[#B86B4B]"
                       />
-                      <span>Remember API key in this browser</span>
+                      <span>API-Schlüssel in diesem Browser merken</span>
                     </label>
                   </div>
 
@@ -6142,7 +6179,7 @@ export default function App() {
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold uppercase tracking-wider text-[#8A847C] flex items-center gap-1">
                         <DollarSign className="w-3.5 h-3.5 text-[#4A6B5D]" />
-                        <span>API Cost &amp; Burn</span>
+                        <span>API-Kosten &amp; Verbrauch</span>
                       </span>
                       {sessionUsage.calls > 0 && (
                         <button
@@ -6151,31 +6188,31 @@ export default function App() {
                           }
                           className="text-[11px] text-[#6E6A63] hover:text-[#23201D]"
                         >
-                          Reset
+                          Zurücksetzen
                         </button>
                       )}
                     </div>
                     <div className="flex items-baseline justify-between">
-                      <span className="text-xs text-[#6E6A63]">Session burn ({sessionUsage.calls} live calls)</span>
+                      <span className="text-xs text-[#6E6A63]">Sitzungsverbrauch ({sessionUsage.calls} Live-Aufrufe)</span>
                       <span className="font-mono text-base font-semibold">{formatUsd(sessionUsage.costUsd)}</span>
                     </div>
                     <div className="text-[11px] text-[#8A847C]">
-                      Estimated batch ({photos.length} photos):{' '}
+                      Geschätzter Durchlauf ({photos.length} Fotos):{' '}
                       <strong className="font-mono text-[#23201D]">
                         {formatUsd(estimatedBatchDecisions.totalCostUsd)}
                       </strong>{' '}
-                      (~{estimatedBatchDecisions.totalTokens.toLocaleString()} input tokens)
+                      (~{estimatedBatchDecisions.totalTokens.toLocaleString('de-DE')} Eingabe-Tokens)
                     </div>
                   </div>
 
                   {/* Fine-Tune Culling & Rhythm */}
                   <div className="p-4 rounded-2xl bg-[#FAF9F6] border border-[#E6E2DA] space-y-4">
                     <div className="text-xs font-semibold uppercase tracking-wider text-[#8A847C]">
-                      Curation Sensitivity
+                      Kuratierungs-Empfindlichkeit
                     </div>
                     <div>
                       <div className="flex items-center justify-between text-xs mb-1.5">
-                        <span>Blur / Eyes-Closed Culling Threshold</span>
+                        <span>Grenzwert für Unschärfe / geschlossene Augen</span>
                         <span className="font-mono font-medium">{Math.round(bookConfig.cullThreshold * 100)}%</span>
                       </div>
                       <input
@@ -6193,7 +6230,7 @@ export default function App() {
                     {/* 3-Level Temporal Continuity Adherence Scale (Strict / Balanced / Artistic) */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs">
-                        <span>Timeline Continuity</span>
+                        <span>Zeitliche Kontinuität</span>
                         <span className="font-mono text-[10px] uppercase text-[#8A847C]">
                           {compiledBook.timelineSource && compiledBook.timelineSource !== 'none'
                             ? compiledBook.timelineSource
@@ -6202,9 +6239,9 @@ export default function App() {
                       </div>
                       <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#EFECE5]">
                         {[
-                          { id: 'strict', label: 'Strict' },
-                          { id: 'balanced', label: 'Balanced' },
-                          { id: 'artistic', label: 'Artistic' },
+                          { id: 'strict', label: 'Streng' },
+                          { id: 'balanced', label: 'Ausgewogen' },
+                          { id: 'artistic', label: 'Künstlerisch' },
                         ].map((opt) => {
                           const currentMode =
                             bookConfig.temporalAdherence ||
@@ -6234,10 +6271,10 @@ export default function App() {
                       </div>
                       <p className="text-[11px] text-[#7A746B] leading-snug">
                         {(bookConfig.temporalAdherence || 'balanced') === 'strict'
-                          ? 'Zero time-jumps — every spread flows strictly in chronological order.'
+                          ? 'Keine Zeitsprünge – jede Doppelseite folgt streng chronologisch.'
                           : (bookConfig.temporalAdherence || 'balanced') === 'artistic'
-                          ? 'Free editorial ordering — prioritizes visual mood & harmony (ideal for Instagram / zines).'
-                          : 'Keeps chapters chronological while allowing local pairing within nearby moments.'}
+                          ? 'Freie redaktionelle Reihenfolge – visuelle Stimmung & Harmonie stehen im Vordergrund (ideal für Instagram / Zines).'
+                          : 'Hält Kapitel chronologisch und erlaubt lokale Paarungen innerhalb naher Momente.'}
                       </p>
                     </div>
                     <label className="flex items-center gap-2.5 text-xs text-[#23201D] cursor-pointer">
@@ -6249,7 +6286,7 @@ export default function App() {
                         }
                         className="accent-[#B86B4B]"
                       />
-                      <span>Enforce visual rhythm (alternate busy &amp; quiet pages)</span>
+                      <span>Visuellen Rhythmus wahren (lebhafte &amp; ruhige Seiten abwechseln)</span>
                     </label>
                     <label className="flex items-center gap-2.5 text-xs text-[#23201D] cursor-pointer">
                       <input
@@ -6258,7 +6295,7 @@ export default function App() {
                         onChange={(e) => setShowArtDirectorOverlay(e.target.checked)}
                         className="accent-[#B86B4B]"
                       />
-                      <span>Show layout &amp; scoring notes on book pages</span>
+                      <span>Layout- &amp; Bewertungsnotizen auf Buchseiten anzeigen</span>
                     </label>
                   </div>
                 </>
@@ -6268,9 +6305,9 @@ export default function App() {
                 <div className="space-y-4">
                   <div className="flex items-center gap-2">
                     {[
-                      { id: 'layer2', label: 'Layer 2 (Story)' },
-                      { id: 'layer1', label: 'Layer 1 (Visual)' },
-                      { id: 'payload', label: 'Raw JSON' },
+                      { id: 'layer2', label: 'Ebene 2 (Geschichte)' },
+                      { id: 'layer1', label: 'Ebene 1 (Visuell)' },
+                      { id: 'payload', label: 'Roh-JSON' },
                     ].map((st) => (
                       <button
                         key={st.id}
@@ -6293,12 +6330,12 @@ export default function App() {
                         <button
                           onClick={async () => {
                             const ok = await copyToClipboard(rawDecisionsPayload);
-                            showToast(ok ? 'Copied JSON payload.' : 'Copy blocked by browser.', ok ? 'success' : 'error');
+                            showToast(ok ? 'JSON-Payload kopiert.' : 'Kopieren vom Browser blockiert.', ok ? 'success' : 'error');
                           }}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F7F5F0] text-xs font-medium"
                         >
                           <Copy className="w-3 h-3" />
-                          <span>Copy</span>
+                          <span>Kopieren</span>
                         </button>
                       </div>
                       <pre className="bg-[#1C1917] text-[#E7E5E0] p-3.5 rounded-xl text-[10px] font-mono overflow-x-auto leading-relaxed">
@@ -6334,7 +6371,7 @@ export default function App() {
                                     }
                                     className="text-[11px] px-2 py-0.5 rounded border border-[#E6E2DA] bg-white shrink-0"
                                   >
-                                    {isDisabled ? 'Off' : 'On'}
+                                    {isDisabled ? 'Aus' : 'An'}
                                   </button>
                                 </div>
                               </div>
@@ -6345,19 +6382,19 @@ export default function App() {
 
                       {schemaSubTab === 'layer2' && (
                         <div className="p-3.5 rounded-xl border border-[#E6E2DA] space-y-2">
-                          <div className="text-xs font-medium">Add custom Yes/No check</div>
+                          <div className="text-xs font-medium">Eigene Ja/Nein-Prüfung hinzufügen</div>
                           <input
                             type="text"
                             value={newQuestionKey}
                             onChange={(e) => setNewQuestionKey(e.target.value)}
-                            placeholder="snake_case_key"
+                            placeholder="snake_case_schluessel"
                             className="w-full rounded-lg border border-[#E6E2DA] px-3 py-1.5 text-xs font-mono"
                           />
                           <input
                             type="text"
                             value={newQuestionText}
                             onChange={(e) => setNewQuestionText(e.target.value)}
-                            placeholder="Question..."
+                            placeholder="Frage…"
                             className="w-full rounded-lg border border-[#E6E2DA] px-3 py-1.5 text-xs"
                           />
                           <button
@@ -6365,7 +6402,7 @@ export default function App() {
                             disabled={!newQuestionKey.trim() || !newQuestionText.trim()}
                             className="px-3 py-1.5 rounded-lg bg-[#23201D] text-white text-xs disabled:opacity-40"
                           >
-                            Add Check
+                            Prüfung hinzufügen
                           </button>
                         </div>
                       )}
@@ -6380,13 +6417,13 @@ export default function App() {
                     <button
                       onClick={async () => {
                         const ok = await copyToClipboard(JSON.stringify(debugLogs, null, 2));
-                        showToast(ok ? 'Copied logs.' : 'Copy blocked — select text manually.', ok ? 'success' : 'error');
+                        showToast(ok ? 'Protokoll kopiert.' : 'Kopieren blockiert – Text manuell markieren.', ok ? 'success' : 'error');
                       }}
                       disabled={debugLogs.length === 0}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F7F5F0] disabled:opacity-40 text-xs font-medium"
                     >
                       <Copy className="w-3.5 h-3.5" />
-                      <span>Copy Logs</span>
+                      <span>Protokoll kopieren</span>
                     </button>
                     <button
                       onClick={() => {
@@ -6397,12 +6434,12 @@ export default function App() {
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E2DA] disabled:opacity-40 text-xs font-medium"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>Clear</span>
+                      <span>Leeren</span>
                     </button>
                   </div>
 
                   {debugLogs.length === 0 ? (
-                    <div className="text-center py-12 text-xs text-[#8A847C]">No errors recorded.</div>
+                    <div className="text-center py-12 text-xs text-[#8A847C]">Keine Fehler aufgezeichnet.</div>
                   ) : (
                     debugLogs.map((log) => {
                       const expanded = Boolean(expandedLogIds[log.id]);
@@ -6422,11 +6459,11 @@ export default function App() {
                             className="text-[11px] text-[#6E6A63] hover:text-[#23201D] inline-flex items-center gap-1"
                           >
                             {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                            <span>{expanded ? 'Hide raw details' : 'Show raw details'}</span>
+                            <span>{expanded ? 'Rohdetails ausblenden' : 'Rohdetails anzeigen'}</span>
                           </button>
                           {expanded && (
                             <pre className="bg-[#1C1917] text-[#E7E5E0] p-2.5 rounded-lg text-[10px] font-mono overflow-x-auto max-h-44">
-                              {log.rawBody || 'No response body'}
+                              {log.rawBody || 'Kein Antwortinhalt'}
                             </pre>
                           )}
                         </div>
@@ -6468,7 +6505,7 @@ export default function App() {
                 {inspectedPhoto.error ? (
                   <span className="text-red-600">{inspectedPhoto.error}</span>
                 ) : (
-                  'Not analyzed yet.'
+                  'Noch nicht analysiert.'
                 )}
               </div>
             ) : (
