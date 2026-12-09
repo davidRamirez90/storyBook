@@ -11,12 +11,12 @@ html, body, #root {
 
 @keyframes candlePulse {
   0%, 100% {
-    opacity: 0.62;
+    opacity: 0.58;
     transform: scale(1);
   }
   50% {
     opacity: 0.88;
-    transform: scale(1.07);
+    transform: scale(1.08);
   }
 }
 
@@ -24,8 +24,68 @@ html, body, #root {
   animation: candlePulse 4.2s ease-in-out infinite;
 }
 
+/* Staggered loose-print gentle landing onto the studio desk */
+@keyframes printLand {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -34px, 0) scale(1.16) rotate(-5deg);
+    filter: blur(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    filter: blur(0px);
+  }
+}
+
+.print-land {
+  animation: printLand 0.78s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* "Durchblättern" physical stack flip animations */
+@keyframes flickRightKept {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  35% {
+    transform: translate3d(32px, -28px, 30px) rotate(6deg) scale(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(260px, -46px, 0) rotate(18deg) scale(0.92);
+    opacity: 0;
+  }
+}
+
+@keyframes flickLeftCulled {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  35% {
+    transform: translate3d(-26px, -14px, 20px) rotate(-5deg) scale(0.98);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(-240px, 24px, 0) rotate(-16deg) scale(0.86);
+    opacity: 0;
+  }
+}
+
+.flick-kept {
+  animation: flickRightKept 0.42s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+.flick-culled {
+  animation: flickLeftCulled 0.42s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .candle-glow {
+  .candle-glow,
+  .print-land,
+  .flick-kept,
+  .flick-culled {
     animation: none;
   }
 }
