@@ -5,6 +5,7 @@ import {
   runStageABurstDedup,
   runStageBProofCritic,
 } from './refinementEngine';
+import Stage4ParallaxCanvas from './Stage4ParallaxCanvas';
 import {
   BookOpen,
   Sparkles,
@@ -2069,17 +2070,19 @@ const STAGE_T = [0.0, 0.34, 0.67, 1.0];
 const STAGE_LABELS = ['01 Geschichte', '02 Fotos', '03 Einband', '04 Tisch'];
 
 // Radial scatter targets around the evolving book on the pinned 100vh stage
+// Tabletop-bounded scatter coordinates in 1344x756 scene units around the sunlit travertine center (0.565, 0.595)
+// Kept cleanly between the left loupe/envelopes and right rangefinder camera, strictly inside table edges!
 const SCATTER_VECTORS = [
-  { tx: -295, ty: -185, rot: -11, depth: 1.0 },
-  { tx: 270, ty: -195, rot: 9, depth: 0.85 },
-  { tx: 335, ty: -25, rot: -7, depth: 1.1 },
-  { tx: 285, ty: 175, rot: 12, depth: 0.9 },
-  { tx: -275, ty: 175, rot: -9, depth: 0.8 },
-  { tx: -340, ty: -10, rot: 8, depth: 1.05 },
-  { tx: 35, ty: -240, rot: -5, depth: 0.7 },
-  { tx: 60, ty: 235, rot: 6, depth: 0.75 },
-  { tx: -175, ty: -230, rot: 11, depth: 0.95 },
-  { tx: 205, ty: 225, rot: -10, depth: 0.85 },
+  { tx: -175, ty: -62, rot: -10, depth: 0.95 },
+  { tx: 168, ty: -68, rot: 9, depth: 0.90 },
+  { tx: 205, ty: 18, rot: -7, depth: 1.0 },
+  { tx: 148, ty: 94, rot: 11, depth: 0.92 },
+  { tx: -162, ty: 88, rot: -8, depth: 0.88 },
+  { tx: -205, ty: 14, rot: 7, depth: 0.98 },
+  { tx: -18, ty: -92, rot: -4, depth: 0.85 },
+  { tx: 28, ty: 102, rot: 6, depth: 0.90 },
+  { tx: -102, ty: -86, rot: 10, depth: 0.92 },
+  { tx: 96, ty: 86, rot: -9, depth: 0.90 },
 ];
 
 const SHEET_SEEDS = [
@@ -2146,6 +2149,13 @@ export default function App() {
   const surfTableRef = useRef(null);
   const stage4TrayRef = useRef(null);
   const stage4CandleRef = useRef(null);
+  const stage4MotionRef = useRef({ px: 0, py: 0, panX: 0, panY: 0, stagePos: 0, scale: 1.02 });
+  const [stage4WebglReady, setStage4WebglReady] = useState(false);
+  const stage4WebglReadyRef = useRef(false);
+  const handleStage4WebglReady = useCallback((ready) => {
+    stage4WebglReadyRef.current = ready;
+    setStage4WebglReady(ready);
+  }, []);
   const sunbeamsRef = useRef(null);
   const dappledShadowRef = useRef(null);
   const candleGlowRef = useRef(null);
@@ -2266,14 +2276,28 @@ export default function App() {
 
   const activeBinding = BOOK_BINDINGS[activeBindingIndex] || BOOK_BINDINGS[0];
 
+  const [stackDealAnim, setStackDealAnim] = useState(null);
+  const stackDealTimerRef = useRef(null);
+
+  const triggerStackDeal = useCallback((outgoingBinding, dir) => {
+    if (!outgoingBinding) return;
+    if (stackDealTimerRef.current) clearTimeout(stackDealTimerRef.current);
+    setStackDealAnim({ binding: outgoingBinding, dir, id: Date.now() });
+    stackDealTimerRef.current = setTimeout(() => {
+      setStackDealAnim(null);
+      stackDealTimerRef.current = null;
+    }, 640);
+  }, []);
+
   const stepBindingCarousel = useCallback((delta) => {
     setBookBindingId((curId) => {
       const idx = BOOK_BINDINGS.findIndex((b) => b.id === curId);
       const safeIdx = idx >= 0 ? idx : 0;
+      triggerStackDeal(BOOK_BINDINGS[safeIdx], delta >= 0 ? 1 : -1);
       const nextIdx = (safeIdx + delta + BOOK_BINDINGS.length) % BOOK_BINDINGS.length;
       return BOOK_BINDINGS[nextIdx].id;
     });
-  }, []);
+  }, [triggerStackDeal]);
 
   useEffect(() => {
     activeStageRef.current = activeStage;
@@ -2383,75 +2407,103 @@ export default function App() {
       const wGather = smoothstep(0.48, 0.78, t);
       const wTable = smoothstep(0.70, 1.0, t);
 
-      // 1. Continuous Photographic Surface Crossfades + Multi-Layer 3D Depth Parallax on Stage 04
+      // 1. Unified 4-Stage Perspective Continuity & 100% Grounded Tabletop Physics
+      // ALL 4 stages (Raw Sheets, Loose Prints, Physical Book Stack & Proofing Dummy, Finished Book at Home)
+      // rest flat on the 3/4 travertine table plane (55deg), locked 1:1 to coverScale & WebGL POM pivot (0.80)!
+      const stagePos = t * 3.0;
+      const stage4ScaleNum = 1.015;
+      const stage4Scale = stage4ScaleNum.toFixed(4);
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 810;
+
+      // Exact object-fit: cover scale & screen projection of tabletop UV (tableUvX, 0.595)
+      const coverScale = Math.max(vw / 1344, vh / 756) * stage4ScaleNum;
+      const tableUvX = vw < 1024 ? lerp(0.50, 0.565, clamp((vw - 640) / 384, 0, 1)) : 0.565;
+      const tableCenterScreenX = vw * 0.5 + (tableUvX - 0.5) * 1344 * coverScale;
+      const tableCenterScreenY = vh * 0.5 + (0.595 - 0.5) * 756 * coverScale;
+      const baseAnchorX = vw * (vw >= 640 ? 0.6 : 0.58);
+      const baseAnchorY = vh * 0.48;
+      const tableShiftX = tableCenterScreenX - baseAnchorX;
+      const tableShiftY = tableCenterScreenY - baseAnchorY;
+      // Scale book, stack & sheets directly with coverScale (capped cleanly on narrow/portrait screens)
+      const tableScale = Math.min(coverScale * 0.90, (vw * 0.60) / (activeBinding.closedW || 340));
+
+      const tableTiltX = lerp(54, 56, wTable);
+      const tableTiltY = -5;
+      const tableTiltZ = lerp(-23, -25, wTable);
+      const pointerTiltWeight = 0;
+      const bookParallaxX = px * -15;
+      const bookParallaxY = py * -9.5;
+      // Lock shadow to the exact same parallax vector across all 4 stages so objects NEVER float
+      const shadowParallaxX = bookParallaxX;
+      const shadowParallaxY = bookParallaxY;
+
+      // Feed live 60fps pointer, exact CSS-pixel pan & continuous stagePos (0..3) into the unified 4-stage WebGL canvas
+      stage4MotionRef.current.px = px;
+      stage4MotionRef.current.py = py;
+      stage4MotionRef.current.panX = bookParallaxX;
+      stage4MotionRef.current.panY = bookParallaxY;
+      stage4MotionRef.current.stagePos = stagePos;
+      stage4MotionRef.current.scale = stage4ScaleNum;
+
+      // Legacy 2D CSS surfaces (only visible if WebGL is unavailable)
+      const cssFallbackOn = !stage4WebglReadyRef.current;
       if (surfConcreteRef.current) {
-        surfConcreteRef.current.style.opacity = (1 - wPrints).toFixed(3);
+        surfConcreteRef.current.style.opacity = cssFallbackOn ? (1 - wPrints).toFixed(3) : '0';
         surfConcreteRef.current.style.transform = `translate3d(${(px * -6).toFixed(1)}px, ${(py * -6).toFixed(1)}px, 0) scale(${lerp(1.03, 1.1, wPrints).toFixed(4)})`;
       }
       if (surfStudioRef.current) {
-        surfStudioRef.current.style.opacity = (wPrints * (1 - wTable)).toFixed(3);
+        surfStudioRef.current.style.opacity = cssFallbackOn ? (wPrints * (1 - wTable)).toFixed(3) : '0';
         surfStudioRef.current.style.transform = `translate3d(${(px * -4).toFixed(1)}px, ${(py * -4).toFixed(1)}px, 0) scale(1.04)`;
       }
-      const stage4Scale = lerp(1.09, 1.04, wTable).toFixed(4);
+
+      const fallbackOpacity = cssFallbackOn ? wTable.toFixed(3) : '0';
       // Layer 1 (Deepest): Far living room background (sofa, wall, curtains) — moves slowest
       if (surfRoomRef.current) {
-        surfRoomRef.current.style.opacity = wTable.toFixed(3);
+        surfRoomRef.current.style.opacity = fallbackOpacity;
         surfRoomRef.current.style.transform = `translate3d(${(px * -4).toFixed(1)}px, ${(py * -2.5).toFixed(1)}px, 0) scale(${stage4Scale})`;
       }
       // Layer 2 (Mid-Plane): Honed travertine coffee table surface
       if (surfTableRef.current) {
-        surfTableRef.current.style.opacity = wTable.toFixed(3);
+        surfTableRef.current.style.opacity = fallbackOpacity;
         surfTableRef.current.style.transform = `translate3d(${(px * -12).toFixed(1)}px, ${(py * -7).toFixed(1)}px, 0) scale(${stage4Scale})`;
       }
-      // Layer 3a & 3b (Tabletop Props): Fluted tray + ceramic bowl, and frosted lit candle — move independently at tabletop prop depth!
+      // Layer 3a & 3b (Tabletop Props): Fluted tray + ceramic bowl, and frosted lit candle
       if (stage4TrayRef.current) {
-        stage4TrayRef.current.style.opacity = wTable.toFixed(3);
+        stage4TrayRef.current.style.opacity = fallbackOpacity;
         stage4TrayRef.current.style.transform = `translate3d(${(px * -16).toFixed(1)}px, ${(py * -9.5).toFixed(1)}px, 0) scale(${stage4Scale})`;
       }
       if (stage4CandleRef.current) {
-        stage4CandleRef.current.style.opacity = wTable.toFixed(3);
+        stage4CandleRef.current.style.opacity = fallbackOpacity;
         stage4CandleRef.current.style.transform = `translate3d(${(px * -15).toFixed(1)}px, ${(py * -9).toFixed(1)}px, 0) scale(${stage4Scale})`;
       }
 
       // Foreground Atmosphere: Golden-hour sunbeams + candle glow locked to candle layer
       if (sunbeamsRef.current) {
-        sunbeamsRef.current.style.opacity = (wTable * 0.65).toFixed(3);
-        sunbeamsRef.current.style.transform = `translate3d(${(px * -26).toFixed(1)}px, ${(py * -15).toFixed(1)}px, 0)`;
+        sunbeamsRef.current.style.opacity = (wTable * 0.52).toFixed(3);
+        sunbeamsRef.current.style.transform = `translate3d(${(px * -22).toFixed(1)}px, ${(py * -13).toFixed(1)}px, 0)`;
       }
       if (dappledShadowRef.current) {
-        dappledShadowRef.current.style.opacity = (wTable * 0.28).toFixed(3);
-        dappledShadowRef.current.style.transform = `translate3d(${(px * -24).toFixed(1)}px, ${(py * -14).toFixed(1)}px, 0)`;
+        dappledShadowRef.current.style.opacity = (wTable * 0.24).toFixed(3);
+        dappledShadowRef.current.style.transform = `translate3d(${(px * -20).toFixed(1)}px, ${(py * -12).toFixed(1)}px, 0)`;
       }
       if (candleGlowRef.current) {
         candleGlowRef.current.style.opacity = (wTable * 0.85).toFixed(3);
-        candleGlowRef.current.style.transform = `translate3d(${(px * -15).toFixed(1)}px, ${(py * -9).toFixed(1)}px, 0)`;
+        candleGlowRef.current.style.transform = `translate3d(${(px * -14).toFixed(1)}px, ${(py * -8.5).toFixed(1)}px, 0)`;
       }
-
-      // 2. Grounded Cast Shadow & Perspective-Locked 3D Book on the Travertine Table
-      // On Stage 04 (wTable -> 1), pointer tilt damps to 0 so the book NEVER twists/floats — it stays
-      // solidly planted in the table's perspective while translating smoothly at foreground hero depth!
-      const tableTiltX = lerp(5, 42, wTable);
-      const tableTiltY = lerp(0, -5, wTable);
-      const tableTiltZ = lerp(1.5, -14, wTable);
-      const tableShiftY = lerp(0, 56, wTable);
-      const tableScale = lerp(0.95, 1.04, wTable);
-      const pointerTiltWeight = 1 - wTable;
-      const bookParallaxX = px * lerp(-10, -21, wTable);
-      const bookParallaxY = py * lerp(-7, -12.5, wTable);
-      const shadowParallaxX = px * lerp(-4, -18, wTable);
-      const shadowParallaxY = py * lerp(-3, -10.5, wTable);
 
       if (bookShadowRef.current) {
-        bookShadowRef.current.style.opacity = lerp(0.26, 0.58, wTable).toFixed(3);
-        bookShadowRef.current.style.transform = `translate3d(${(lerp(16, 26, wTable) + shadowParallaxX).toFixed(1)}px, ${(tableShiftY + lerp(20, 26, wTable) + shadowParallaxY).toFixed(1)}px, 0) rotateX(${(tableTiltX - py * 3 * pointerTiltWeight).toFixed(2)}deg) rotateY(${(tableTiltY + px * 4 * pointerTiltWeight).toFixed(2)}deg) rotateZ(${tableTiltZ.toFixed(2)}deg) scale(${(tableScale * 1.03).toFixed(4)})`;
+        // Soft ambient studio shadow on Stages 01-03; fades down on Stage 04 where the book's own
+        // crisp directional golden-hour shadow (at z=-0.5px inside hardcoverRef) takes over!
+        bookShadowRef.current.style.opacity = lerp(0.24, 0.34, wTable).toFixed(3);
+        bookShadowRef.current.style.transform = `translate3d(${(tableShiftX + lerp(16, 38, wTable) + shadowParallaxX).toFixed(1)}px, ${(tableShiftY + lerp(20, 22, wTable) + shadowParallaxY).toFixed(1)}px, 0) rotateX(${(tableTiltX - py * 3 * pointerTiltWeight).toFixed(2)}deg) rotateY(${(tableTiltY + px * 4 * pointerTiltWeight).toFixed(2)}deg) rotateZ(${tableTiltZ.toFixed(2)}deg) scale(${(tableScale * 1.04).toFixed(4)})`;
       }
 
-      // 3. The One Evolving 3D Book Object Anchor (Locked flat onto the 3/4 table plane on Stage 04!)
+      // 3. The One Evolving 3D Book Object Anchor (Locked flat onto the 3/4 table plane across all 4 stages!)
       if (objectAnchorRef.current) {
         const rotX = tableTiltX - py * 4.5 * pointerTiltWeight;
         const rotY = tableTiltY + px * 5.5 * pointerTiltWeight;
-        const dragX = activeStageRef.current === 2 && !bc.active ? carouselDragPxRef.current : 0;
-        objectAnchorRef.current.style.transform = `translate3d(${(bookParallaxX + dragX).toFixed(1)}px, ${(tableShiftY + bookParallaxY).toFixed(1)}px, 0) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) rotateZ(${tableTiltZ.toFixed(2)}deg) scale(${tableScale.toFixed(4)})`;
+        objectAnchorRef.current.style.transform = `translate3d(${(tableShiftX + bookParallaxX).toFixed(1)}px, ${(tableShiftY + bookParallaxY).toFixed(1)}px, 0) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) rotateZ(${tableTiltZ.toFixed(2)}deg) scale(${tableScale.toFixed(4)})`;
       }
 
       // 4. Hinged 3D Unbound Cotton Signature + Cloth Hardcover Wrap
@@ -2497,20 +2549,24 @@ export default function App() {
         unboundFrontLeafRef.current.style.transform = `rotateY(${(-180 * openFolio).toFixed(2)}deg)`;
       }
 
-      // 5. Hardcover Cloth Wraps Over the Aligned Sheets
+      // 5. Hardcover Cloth Wraps Over the Aligned Sheets (during Stage 03 drag, top book subtly slides in response to swipe!)
       if (hardcoverRef.current) {
+        const dragX = activeStageRef.current === 2 && !bc.active ? carouselDragPxRef.current : 0;
+        const dragLift = Math.min(18, Math.abs(dragX) * 0.14);
+        const dragRot = dragX * 0.04;
         hardcoverRef.current.style.opacity = wrap.toFixed(3);
         hardcoverRef.current.style.pointerEvents = !bc.active && wrap > 0.72 ? 'auto' : 'none';
-        hardcoverRef.current.style.transform = `translate3d(${lerp(-58, 0, wrap).toFixed(1)}px, ${lerp(-28, 0, wrap).toFixed(1)}px, ${lerp(96, 18, wrap).toFixed(1)}px) rotateY(${lerp(-26, 0, wrap).toFixed(2)}deg)`;
+        hardcoverRef.current.style.transform = `translate3d(${(lerp(-58, 0, wrap) + dragX * 0.75).toFixed(1)}px, ${(lerp(-28, 0, wrap) - dragLift * 0.35).toFixed(1)}px, ${(lerp(96, 18, wrap) + dragLift).toFixed(1)}px) rotateY(${lerp(-26, 0, wrap).toFixed(2)}deg) rotateZ(${dragRot.toFixed(2)}deg)`;
       }
 
-      // Live Curating Deck Parallax (fades out cleanly right before the unbound cotton signature opens!)
+      // Live Curating Deck Parallax — grounded flat on the 3/4 travertine table right beside the cotton signature!
       if (curateDeckRef.current) {
         const deckIn = bc.active ? smoothstep(0.08, 0.16, bp) * (1 - smoothstep(0.42, 0.48, bp)) : 0;
-        const deckY = lerp(24, 0, smoothstep(0.08, 0.16, bp)) + lerp(0, -18, smoothstep(0.42, 0.48, bp));
-        const deckScale = lerp(0.92, 1, smoothstep(0.08, 0.16, bp)) * lerp(1, 0.86, smoothstep(0.42, 0.48, bp));
+        const deckAnchorX = tableCenterScreenX - 245 * coverScale - vw * 0.26;
+        const deckAnchorY = tableCenterScreenY + 26 * coverScale - vh * 0.46;
+        const deckScale = tableScale * lerp(0.82, 0.88, smoothstep(0.08, 0.16, bp)) * lerp(1, 0.82, smoothstep(0.42, 0.48, bp));
         curateDeckRef.current.style.opacity = deckIn.toFixed(3);
-        curateDeckRef.current.style.transform = `translate3d(${(px * 12).toFixed(1)}px, ${(deckY + py * 9).toFixed(1)}px, 0) rotateX(${(4 - py * 4).toFixed(2)}deg) rotateY(${(px * 5).toFixed(2)}deg) scale(${deckScale.toFixed(3)})`;
+        curateDeckRef.current.style.transform = `translate3d(${(deckAnchorX + bookParallaxX).toFixed(1)}px, ${(deckAnchorY + bookParallaxY).toFixed(1)}px, 0) rotateX(55deg) rotateY(-5deg) rotateZ(-22deg) scale(${deckScale.toFixed(3)})`;
       }
 
       // 6. Staggered Loose Matte Prints: Drift Out on Stage 1, Pull Smoothly Into the Curating Stack on Bind!
@@ -2518,30 +2574,41 @@ export default function App() {
         const el = loosePrintRefs.current[i];
         if (!el) return;
         if (bc.active) {
-          // Smoothly flow from radial positions into the left-center curating stack (no cut!)
-          const emerge = smoothstep(0.0 + i * 0.008, 0.08 + i * 0.008, bp);
-          const intoDeck = smoothstep(0.05 + i * 0.01, 0.18 + i * 0.01, bp);
-          const op = emerge * (1 - smoothstep(0.14 + i * 0.008, 0.21 + i * 0.008, bp));
-          // Deck target offset relative to left-[58%] top-[49%]
-          const deckOffsetX = -320;
-          const deckOffsetY = -10;
-          const x = lerp(v.tx * 0.65, deckOffsetX, intoDeck) + px * (12 * v.depth);
-          const y = lerp(v.ty * 0.65, deckOffsetY, intoDeck) + py * (9 * v.depth);
-          const scP = lerp(0.82, 1.05, intoDeck);
+          // Smoothly glide across the 3/4 travertine table into the grounded left-side curating stack (same 55deg plane!)
+          const emerge = smoothstep(0.0 + i * 0.008, 0.07 + i * 0.008, bp);
+          const intoDeck = smoothstep(0.04 + i * 0.01, 0.17 + i * 0.01, bp);
+          const op = emerge * (1 - smoothstep(0.13 + i * 0.008, 0.19 + i * 0.008, bp));
+          const printAnchorDeltaX = tableCenterScreenX - vw * 0.58;
+          const printAnchorDeltaY = tableCenterScreenY - vh * 0.49;
+          const startX = v.tx * 0.65 * coverScale + printAnchorDeltaX;
+          const startY = v.ty * 0.65 * coverScale + printAnchorDeltaY;
+          const targetDeckX = tableCenterScreenX - 245 * coverScale - vw * 0.58;
+          const targetDeckY = tableCenterScreenY + 26 * coverScale - vh * 0.49;
+          const x = lerp(startX, targetDeckX, intoDeck) + bookParallaxX;
+          const y = lerp(startY, targetDeckY, intoDeck) + bookParallaxY;
+          const scP = coverScale * lerp(0.76, 0.84, intoDeck);
           el.style.opacity = op.toFixed(3);
           el.style.pointerEvents = 'none';
-          el.style.transform = `translate3d(calc(-50% + ${x.toFixed(1)}px), calc(-50% + ${y.toFixed(1)}px), 0) rotate(${lerp(v.rot, -2, intoDeck).toFixed(2)}deg) scale(${scP.toFixed(3)})`;
+          el.style.transform = `translate3d(calc(-50% + ${x.toFixed(1)}px), calc(-50% + ${y.toFixed(1)}px), 0) rotateX(55deg) rotateY(-5deg) rotateZ(${lerp(-24 + v.rot, -22, intoDeck).toFixed(2)}deg) scale(${scP.toFixed(3)})`;
           return;
         }
-        const show = smoothstep(0.10 + i * 0.026, 0.30 + i * 0.026, t);
-        const absorb = smoothstep(0.50 + i * 0.018, 0.78 + i * 0.018, t);
+        const show = smoothstep(0.10 + i * 0.024, 0.28 + i * 0.024, t);
+        // Cleanly clear all loose prints before Stage 03 (t = 0.667) so the physical book stack sits on a spotless table!
+        const absorb = smoothstep(0.38 + i * 0.014, 0.54 + i * 0.014, t);
         const op = show * (1 - absorb);
-        const x = lerp(v.tx * 1.4, lerp(v.tx, 0, absorb), show) + px * (16 * v.depth);
-        const y = lerp(v.ty * 1.4 - 40, lerp(v.ty, 0, absorb), show) + py * (12 * v.depth);
-        const scP = lerp(1.12, 1.0, show) * lerp(1.0, 0.42, absorb);
+        // Anchor loose matte prints to exact travertine tabletop center & scale 1:1 with coverScale!
+        const printAnchorDeltaX = tableCenterScreenX - vw * 0.58;
+        const printAnchorDeltaY = tableCenterScreenY - vh * 0.49;
+        const spreadX = v.tx * coverScale;
+        const spreadY = v.ty * coverScale;
+        const x = lerp(spreadX * 1.18, lerp(spreadX, 0, absorb), show) + printAnchorDeltaX + bookParallaxX;
+        const y = lerp(spreadY * 1.12 - 14, lerp(spreadY, 0, absorb), show) + printAnchorDeltaY + bookParallaxY;
+        const scP = coverScale * lerp(0.86, 0.80, show) * lerp(1.0, 0.42, absorb);
+        const printTiltX = lerp(55, 22, absorb);
+        const printRotZ = lerp(-24 + v.rot, -8, absorb);
         el.style.opacity = op.toFixed(3);
         el.style.pointerEvents = op > 0.45 ? 'auto' : 'none';
-        el.style.transform = `translate3d(calc(-50% + ${x.toFixed(1)}px), calc(-50% + ${y.toFixed(1)}px), 0) rotate(${lerp(v.rot * 1.35, 0, absorb).toFixed(2)}deg) scale(${scP.toFixed(3)})`;
+        el.style.transform = `translate3d(calc(-50% + ${x.toFixed(1)}px), calc(-50% + ${y.toFixed(1)}px), 0) rotateX(${printTiltX.toFixed(1)}deg) rotateY(-5deg) rotateZ(${printRotZ.toFixed(2)}deg) scale(${scP.toFixed(3)})`;
       });
     };
 
@@ -2629,35 +2696,44 @@ export default function App() {
   useEffect(() => () => clearReaderTimers(), [clearReaderTimers]);
 
   const computeBookTransitionGeom = useCallback(() => {
-    const vw = window.innerWidth || 1280;
-    const vh = window.innerHeight || 800;
-    const horizontalPad = vw >= 768 ? 176 : 32;
+    const vw = window.innerWidth || 1440;
+    const vh = window.innerHeight || 810;
+    const horizontalPad = vw >= 768 ? 112 : 24;
+    const verticalPad = vw >= 640 ? 152 : 132;
     const spreadRatio = activeBinding.spreadRatio || 1.6;
-    const spreadW = Math.max(300, Math.min(vw - horizontalPad, 1180, (vh - 175) * spreadRatio));
-    const spreadH = spreadW / spreadRatio + (vw >= 640 ? 20 : 14);
+    const spreadW = Math.max(300, Math.min(vw - horizontalPad, (vh - verticalPad) * spreadRatio));
+    const spreadH = spreadW / spreadRatio;
     const halfW = spreadW / 2;
 
+    // Exact match to Stage 04 objectAnchorRef resting pose using coverScale + live parallax (zero jump on any screen!)
     const wTableNow = smoothstep(0.7, 1.0, currentTRef.current);
-    const mobileScale = vw >= 640 ? 1 : 0.84;
-    const baseW = (activeBinding.closedW || 340) * mobileScale;
-    const baseH = (activeBinding.closedH || 425) * mobileScale;
-    const anchorX = vw * (vw >= 640 ? 0.6 : 0.58);
-    const anchorY = vh * 0.48 + lerp(0, 56, wTableNow);
-    const tableScale = lerp(0.95, 1.04, wTableNow);
+    const baseW = activeBinding.closedW || 340;
+    const baseH = activeBinding.closedH || 425;
+    const stage4ScaleNum = lerp(1.03, 1.015, wTableNow);
+    const coverScale = Math.max(vw / 1344, vh / 756) * stage4ScaleNum;
+    const tableUvX = vw < 1024 ? lerp(0.50, 0.565, clamp((vw - 640) / 384, 0, 1)) : 0.565;
+    const tableCenterScreenX = vw * 0.5 + (tableUvX - 0.5) * 1344 * coverScale;
+    const tableCenterScreenY = vh * 0.5 + (0.595 - 0.5) * 756 * coverScale;
+    const groundedScale = Math.min(coverScale * 0.90, (vw * 0.60) / baseW);
+    const livePanX = stage4MotionRef.current?.panX || 0;
+    const livePanY = stage4MotionRef.current?.panY || 0;
+
+    const anchorX = tableCenterScreenX + livePanX;
+    const anchorY = tableCenterScreenY + livePanY;
 
     return {
       startCenterX: anchorX,
       startCenterY: anchorY,
-      startW: baseW * tableScale,
-      startH: baseH * tableScale,
+      startW: baseW * groundedScale,
+      startH: baseH * groundedScale,
       spreadW,
       spreadH,
       halfW,
       centerX: vw / 2,
       centerY: vh / 2,
-      startRotX: lerp(5, 42, wTableNow),
-      startRotY: lerp(0, -5, wTableNow),
-      startRotZ: lerp(1.5, -14, wTableNow),
+      startRotX: lerp(54, 56, wTableNow),
+      startRotY: -5,
+      startRotZ: lerp(-23, -25, wTableNow),
     };
   }, [activeBinding]);
 
@@ -2690,14 +2766,11 @@ export default function App() {
       // 5. Gallery backdrop dims gradually alongside the lift
       const pBg = easeInOutSine(clamp((u - 0.04) / 0.68, 0, 1));
 
-      // Center-of-mass tracking: book blooms open symmetrically from dead-center
-      const closedSpineX = geom.centerX - geom.halfW / 2;
-      const openSpineX = geom.centerX;
-      const targetSpineX = lerp(closedSpineX, openSpineX, pOpen);
-      const startSpineX = geom.startCenterX - geom.startW / 2;
-
-      const curSpineX = lerp(startSpineX, targetSpineX, pLift);
-      const curCenterY = lerp(geom.startCenterY, geom.centerY, pLift) + arcY;
+      // Center-of-mass tracking around transformOrigin: 'center center' (matches resting book 1:1!)
+      // Closed (pOpen=0): rig center sits at startCenterX -> centerX (dx=0).
+      // Fully open (pOpen=1): right-half rig shifts right by +halfW/2 so full spread is dead-centered.
+      const dx = lerp(geom.startCenterX - geom.centerX, 0, pLift) + (geom.halfW / 2) * pOpen;
+      const dy = lerp(geom.startCenterY - geom.centerY, 0, pLift) + arcY;
 
       const curScaleX = lerp(geom.startW / geom.halfW, 1, pScale);
       const curScaleY = lerp(geom.startH / geom.spreadH, 1, pScale);
@@ -2710,8 +2783,6 @@ export default function App() {
         openBackdropRef.current.style.opacity = pBg.toFixed(3);
       }
       if (openBookRigRef.current) {
-        const dx = curSpineX - geom.centerX;
-        const dy = curCenterY - geom.centerY;
         openBookRigRef.current.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0px) rotateX(${curRotX.toFixed(2)}deg) rotateY(${curRotY.toFixed(2)}deg) rotateZ(${curRotZ.toFixed(2)}deg) scale(${curScaleX.toFixed(4)}, ${curScaleY.toFixed(4)})`;
       }
       if (openBookLeafRef.current) {
@@ -3884,12 +3955,26 @@ export default function App() {
 
     const renderCoverImage = (extraClass = '') =>
       coverPhoto ? (
-        <img
-          src={coverPhoto.dataUrl}
-          alt=""
-          className={`w-full h-full object-cover ${extraClass}`}
-          style={{ objectPosition: coverPhoto.meta?.objectPosition || '50% 50%' }}
-        />
+        <div className="relative w-full h-full">
+          <img
+            src={coverPhoto.dataUrl}
+            alt=""
+            className={`w-full h-full object-cover ${extraClass}`}
+            style={{
+              objectPosition: coverPhoto.meta?.objectPosition || '50% 50%',
+              filter: in3DModel ? 'contrast(0.93) saturate(0.90) brightness(0.98)' : undefined,
+            }}
+          />
+          {in3DModel && (
+            <div
+              className="pointer-events-none absolute inset-0 mix-blend-multiply opacity-20"
+              style={{
+                backgroundImage: 'url(/atelier/paper-grain-tile.webp)',
+                backgroundSize: '200px 200px',
+              }}
+            />
+          )}
+        </div>
       ) : (
         placeholderPlate
       );
@@ -3935,27 +4020,45 @@ export default function App() {
           backgroundColor: binding.coverBg,
           color: binding.coverText,
           boxShadow: in3DModel
-            ? 'inset 0 1px 0 rgba(255,255,255,0.32), inset -1px 0 0 rgba(255,255,255,0.12), inset 0 -1px 0 rgba(0,0,0,0.14)'
-            : '24px 34px 60px -14px rgba(36,26,16,0.48), 6px 10px 22px -6px rgba(36,26,16,0.24), inset 0 1px 0 rgba(255,255,255,0.28)',
+            ? 'inset 0 1px 0 rgba(255,250,240,0.09), inset 0 -1px 0 rgba(28,20,12,0.16), inset 1px 0 0 rgba(255,250,240,0.06)'
+            : '24px 34px 60px -14px rgba(36,26,16,0.48), 6px 10px 22px -6px rgba(36,26,16,0.24), inset 0 1px 0 rgba(255,255,255,0.20)',
         }}
       >
-        {/* Real Macro Woven Bookcloth Overlay */}
+        {/* True Matte Uncoated Woven Linen Bookcloth (Multiply micro-weave + soft cotton grain, zero plastic gloss) */}
         <div
-          className="pointer-events-none absolute inset-0 mix-blend-overlay"
+          className="pointer-events-none absolute inset-0 mix-blend-multiply"
           style={{
-            opacity: binding.clothOpacity ?? 0.35,
+            opacity: Math.min(0.36, (binding.clothOpacity ?? 0.38) * 0.88),
             backgroundImage: 'url(/atelier/book-cloth-texture.webp)',
-            backgroundSize: '240px 240px',
+            backgroundSize: '136px 136px',
           }}
         />
-        {/* Golden-Hour Diagonal Sheen */}
         <div
-          className="pointer-events-none absolute inset-0 opacity-30"
+          className="pointer-events-none absolute inset-0 mix-blend-soft-light"
+          style={{
+            opacity: Math.min(0.22, (binding.clothOpacity ?? 0.35) * 0.55),
+            backgroundImage: 'url(/atelier/paper-grain-tile.webp)',
+            backgroundSize: '180px 180px',
+          }}
+        />
+        {/* Velvety Diffuse Golden-Hour Ambient Falloff (No Glossy Specular Highlight) */}
+        <div
+          className="pointer-events-none absolute inset-0"
           style={{
             background:
-              'linear-gradient(132deg, rgba(255,244,222,0.32) 0%, rgba(255,244,222,0.06) 36%, rgba(0,0,0,0) 58%, rgba(0,0,0,0.16) 100%)',
+              'linear-gradient(128deg, rgba(255,247,232,0.09) 0%, rgba(255,245,228,0.02) 38%, rgba(40,28,16,0.04) 68%, rgba(34,24,14,0.14) 100%)',
           }}
         />
+        {/* Subtle Warm Candlelight Grazing the Upper-Right Corner */}
+        {in3DModel && (
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 96% 10%, rgba(255,204,132,0.11) 0%, rgba(255,204,132,0) 44%)',
+            }}
+          />
+        )}
         {/* Embossing foil/deboss sheen sweep when title is pressed onto cloth */}
         {isEmbossing && (
           <div
@@ -3966,11 +4069,11 @@ export default function App() {
             }}
           />
         )}
-        {/* Realistic Left Spine Hinge Groove */}
+        {/* Realistic Matte Linen French Groove (Soft Cloth Hinge Crease) */}
         <div
           className="pointer-events-none absolute inset-y-0 left-0 w-6 sm:w-7 z-20"
           style={{
-            background: `linear-gradient(90deg, ${binding.spine} 0%, ${binding.spine}E0 54%, rgba(0,0,0,0.24) 74%, rgba(255,255,255,0.26) 84%, transparent 100%)`,
+            background: `linear-gradient(90deg, ${binding.spine} 0%, ${binding.spine}DC 44%, rgba(28,20,12,0.22) 64%, rgba(255,248,238,0.13) 76%, rgba(28,20,12,0.05) 86%, transparent 100%)`,
           }}
         />
 
@@ -4351,47 +4454,48 @@ export default function App() {
       />
 
       {/* ====================================================================
-          CONTINUOUSLY MORPHING STUDIO SURFACES (REAL NANO BANANA 3 WEBP ASSETS)
+          UNIFIED 4-STAGE WEBGL 2.5D DEPTH-DISPLACED PARALLAX & MORPHING SCENE
+          Seamlessly morphs Stage 01 (Raw) -> Stage 02 (Editing Desk) -> Stage 03 (Bookbinder) -> Stage 04 (Home)
+          Falls back cleanly to legacy CSS surfaces if WebGL is unavailable.
          ==================================================================== */}
+      <Stage4ParallaxCanvas motionRef={stage4MotionRef} onReady={handleStage4WebglReady} />
+
       <div
         ref={surfConcreteRef}
         className="pointer-events-none absolute -inset-10 bg-cover bg-center will-change-transform"
-        style={{ backgroundImage: 'url(/atelier/concrete-plaster-bg.webp)', opacity: 1 }}
+        style={{ backgroundImage: 'url(/atelier/concrete-plaster-bg.webp)', opacity: 1, display: stage4WebglReady ? 'none' : undefined }}
       />
       <div
         ref={surfStudioRef}
         className="pointer-events-none absolute -inset-10 bg-cover bg-center will-change-transform"
-        style={{ backgroundImage: 'url(/atelier/studio-table-surface.webp)', opacity: 0 }}
+        style={{ backgroundImage: 'url(/atelier/studio-table-surface.webp)', opacity: 0, display: stage4WebglReady ? 'none' : undefined }}
       />
-      {/* ====================================================================
-          STAGE 04 DEPTH-SLICED 3D PERSPECTIVE SCENE (4 ALIGNED PARALLAX LAYERS)
-          Layer 1: Far living room -> Layer 2: Travertine table -> Layer 3: Tray & Candle -> Layer 4: 3D Book
-         ==================================================================== */}
+
       <div
         ref={surfRoomRef}
         className="pointer-events-none absolute -inset-10 bg-cover bg-center will-change-transform"
-        style={{ backgroundImage: 'url(/atelier/stage4-room-bg.jpg)', opacity: 0 }}
+        style={{ backgroundImage: 'url(/atelier/stage4-room-bg.jpg)', opacity: 0, display: stage4WebglReady ? 'none' : undefined }}
       />
       <div
         ref={surfTableRef}
         className="pointer-events-none absolute -inset-10 bg-cover bg-center will-change-transform"
-        style={{ backgroundImage: 'url(/atelier/stage4-table-surface.webp)', opacity: 0 }}
+        style={{ backgroundImage: 'url(/atelier/stage4-table-surface.webp)', opacity: 0, display: stage4WebglReady ? 'none' : undefined }}
       />
       <div
         ref={stage4TrayRef}
         className="pointer-events-none absolute -inset-10 z-[12] bg-cover bg-center will-change-transform"
-        style={{ backgroundImage: 'url(/atelier/stage4-tray-prop.webp)', opacity: 0 }}
+        style={{ backgroundImage: 'url(/atelier/stage4-tray-prop.webp)', opacity: 0, display: stage4WebglReady ? 'none' : undefined }}
       />
       <div
         ref={stage4CandleRef}
         className="pointer-events-none absolute -inset-10 z-[13] bg-cover bg-center will-change-transform"
-        style={{ backgroundImage: 'url(/atelier/stage4-candle-prop.webp)', opacity: 0 }}
+        style={{ backgroundImage: 'url(/atelier/stage4-candle-prop.webp)', opacity: 0, display: stage4WebglReady ? 'none' : undefined }}
       />
 
-      {/* Subtle Warm Candle Glow Breathing Over the 3/4 Perspective Candle Flame */}
+      {/* Subtle Warm Candle Glow Breathing Over the Zoomed-Out Candle Flame */}
       <div
         ref={candleGlowRef}
-        className="pointer-events-none absolute top-[12%] right-[8%] w-48 h-48 z-[15] will-change-transform"
+        className="pointer-events-none absolute top-[26%] right-[14%] w-40 h-40 z-[15] will-change-transform"
         style={{ opacity: 0 }}
       >
         <div
@@ -4460,7 +4564,7 @@ export default function App() {
             >
               <div
                 key={photo ? photo.id : `empty-${i}`}
-                className={`bg-[#FCFBF8] p-1.5 pb-3.5 rounded-[2px] border border-black/10 shadow-xl transition-colors ${
+                className={`bg-[#FAF8F3] p-1 pb-2.5 rounded-[2px] border border-black/12 shadow-[4px_7px_12px_rgba(32,22,12,0.28)] transition-colors ${
                   photo ? 'print-land hover:border-[#23201D]' : ''
                 }`}
                 style={photo ? { animationDelay: `${i * 115}ms` } : undefined}
@@ -4560,21 +4664,43 @@ export default function App() {
                 );
               }
               return (
-                <div className="w-full h-full p-4 sm:p-5 flex flex-col justify-between">
-                  <div className="text-[7.5px] font-mono uppercase tracking-[0.2em] text-[#8A847C] truncate">
+                <div className="relative w-full h-full p-4 sm:p-5 flex flex-col justify-between">
+                  {/* Whisper-subtle graphite editorial margin crop ticks */}
+                  <span className="pointer-events-none absolute top-2.5 left-2.5 w-2 h-2 border-t border-l border-[#8A847C]/35" />
+                  <span className="pointer-events-none absolute top-2.5 right-2.5 w-2 h-2 border-t border-r border-[#8A847C]/35" />
+                  <span className="pointer-events-none absolute bottom-2.5 left-2.5 w-2 h-2 border-b border-l border-[#8A847C]/35" />
+                  <span className="pointer-events-none absolute bottom-2.5 right-2.5 w-2 h-2 border-b border-r border-[#8A847C]/35" />
+                  <div className="text-[7.5px] font-mono uppercase tracking-[0.2em] text-[#7A746B] truncate">
                     {headerLabel}
                   </div>
                   <div className="flex-1 min-h-0 my-2 flex items-center justify-center">
                     {layout === 'fullPage' && photosList[0] && (
-                      <div className="w-full h-full overflow-hidden rounded-[2px] bg-[#E8E3D9]">
-                        <img src={photosList[0].dataUrl} alt="" className="w-full h-full object-cover" />
+                      <div
+                        key={`fp-${photosList[0].id}`}
+                        className="proof-print-settle w-full h-full overflow-hidden rounded-[2px] bg-[#E8E3D9] shadow-[2px_3px_6px_rgba(28,20,12,0.16)]"
+                      >
+                        <img
+                          src={photosList[0].dataUrl}
+                          alt=""
+                          className="w-full h-full object-cover"
+                          style={{ filter: 'contrast(0.95) saturate(0.92)' }}
+                        />
                       </div>
                     )}
                     {layout === 'mattedDiptych' && (
                       <div className="w-full my-auto grid grid-cols-2 gap-2 items-center">
-                        {photosList.slice(0, 2).map((p) => (
-                          <div key={p.id} className="w-full aspect-[3/4] overflow-hidden rounded-[2px] bg-[#E8E3D9] shadow-xs">
-                            <img src={p.dataUrl} alt="" className="w-full h-full object-cover" />
+                        {photosList.slice(0, 2).map((p, pIdx) => (
+                          <div
+                            key={p.id}
+                            className="proof-print-settle w-full aspect-[3/4] overflow-hidden rounded-[2px] bg-[#E8E3D9] shadow-[2px_3px_6px_rgba(28,20,12,0.16)]"
+                            style={{ animationDelay: `${pIdx * 75}ms` }}
+                          >
+                            <img
+                              src={p.dataUrl}
+                              alt=""
+                              className="w-full h-full object-cover"
+                              style={{ filter: 'contrast(0.95) saturate(0.92)' }}
+                            />
                           </div>
                         ))}
                       </div>
@@ -4582,14 +4708,31 @@ export default function App() {
                     {layout === 'threeUp' && (
                       <div className="w-full h-full grid grid-rows-[1.3fr_1fr] gap-2">
                         {photosList[0] && (
-                          <div className="w-full h-full overflow-hidden rounded-[2px] bg-[#E8E3D9]">
-                            <img src={photosList[0].dataUrl} alt="" className="w-full h-full object-cover" />
+                          <div
+                            key={`t0-${photosList[0].id}`}
+                            className="proof-print-settle w-full h-full overflow-hidden rounded-[2px] bg-[#E8E3D9] shadow-[2px_3px_6px_rgba(28,20,12,0.16)]"
+                          >
+                            <img
+                              src={photosList[0].dataUrl}
+                              alt=""
+                              className="w-full h-full object-cover"
+                              style={{ filter: 'contrast(0.95) saturate(0.92)' }}
+                            />
                           </div>
                         )}
                         <div className="grid grid-cols-2 gap-2 min-h-0">
-                          {photosList.slice(1, 3).map((p) => (
-                            <div key={p.id} className="w-full h-full overflow-hidden rounded-[2px] bg-[#E8E3D9]">
-                              <img src={p.dataUrl} alt="" className="w-full h-full object-cover" />
+                          {photosList.slice(1, 3).map((p, pIdx) => (
+                            <div
+                              key={p.id}
+                              className="proof-print-settle w-full h-full overflow-hidden rounded-[2px] bg-[#E8E3D9] shadow-[2px_3px_6px_rgba(28,20,12,0.16)]"
+                              style={{ animationDelay: `${(pIdx + 1) * 70}ms` }}
+                            >
+                              <img
+                                src={p.dataUrl}
+                                alt=""
+                                className="w-full h-full object-cover"
+                                style={{ filter: 'contrast(0.95) saturate(0.92)' }}
+                              />
                             </div>
                           ))}
                         </div>
@@ -4597,15 +4740,24 @@ export default function App() {
                     )}
                     {layout === 'stacked' && (
                       <div className="w-full h-full grid grid-rows-2 gap-2">
-                        {photosList.slice(0, 2).map((p) => (
-                          <div key={p.id} className="w-full h-full overflow-hidden rounded-[2px] bg-[#E8E3D9]">
-                            <img src={p.dataUrl} alt="" className="w-full h-full object-cover" />
+                        {photosList.slice(0, 2).map((p, pIdx) => (
+                          <div
+                            key={p.id}
+                            className="proof-print-settle w-full h-full overflow-hidden rounded-[2px] bg-[#E8E3D9] shadow-[2px_3px_6px_rgba(28,20,12,0.16)]"
+                            style={{ animationDelay: `${pIdx * 75}ms` }}
+                          >
+                            <img
+                              src={p.dataUrl}
+                              alt=""
+                              className="w-full h-full object-cover"
+                              style={{ filter: 'contrast(0.95) saturate(0.92)' }}
+                            />
                           </div>
                         ))}
                       </div>
                     )}
                   </div>
-                  <div className="h-px w-full bg-black/5" />
+                  <div className="h-px w-full bg-black/6" />
                 </div>
               );
             };
@@ -4613,8 +4765,8 @@ export default function App() {
             const sp = bindingCraft.spreadPreview;
             return (
               <>
-                {/* 1. RIGHT COTTON PAGE BASE (revealed underneath when the front cotton leaf hinges open!) */}
-                <div className="absolute inset-0 bg-[#FCFBF8] rounded-r-[3px] border border-black/10 overflow-hidden shadow-md">
+                {/* 1. RIGHT COTTON PAGE BASE (revealed underneath when the front cotton leaf hinges open flat on the table!) */}
+                <div className="absolute inset-0 bg-[#F6F3EB] rounded-r-[3px] border border-black/12 overflow-hidden shadow-[14px_18px_28px_rgba(28,18,10,0.34)]">
                   <div
                     className="pointer-events-none absolute inset-0 opacity-35 mix-blend-multiply"
                     style={{ backgroundImage: 'url(/atelier/paper-grain-tile.webp)', backgroundSize: '280px 280px' }}
@@ -4720,7 +4872,112 @@ export default function App() {
           })()}
         </div>
 
-        {/* True 3D Hardcover Editorial Book (Overhanging Cloth Boards + 3D Spine + Recessed Paper Textblock) */}
+        {/* STAGE 03 PHYSICAL TABLETOP SINGLE BOOK STACK (4 Peeking Editions Stacked Physically Beneath Top Book!) */}
+        {activeStage === 2 && !bindingCraft.active && readerPhase === 'closed' && (
+          <>
+            {[4, 3, 2, 1].map((stackDepth) => {
+              const bIdx = (activeBindingIndex + stackDepth) % BOOK_BINDINGS.length;
+              const b = BOOK_BINDINGS[bIdx];
+              const w = b.closedW || 340;
+              const h = b.closedH || 425;
+              // Organic, slightly fanned tabletop stack offsets so every cloth spine & corner peeks out naturally
+              const ox = stackDepth === 1 ? -14 : stackDepth === 2 ? 12 : stackDepth === 3 ? -22 : 18;
+              const oy = stackDepth === 1 ? 10 : stackDepth === 2 ? 20 : stackDepth === 3 ? 28 : 36;
+              const rz = stackDepth === 1 ? -3.2 : stackDepth === 2 ? 2.8 : stackDepth === 3 ? -5.0 : 4.2;
+              const tz = -stackDepth * 14;
+              return (
+                <button
+                  key={`stack-${b.id}`}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerStackDeal(activeBinding, 1);
+                    setBookBindingId(b.id);
+                  }}
+                  aria-label={`Vorlage ${b.name} nach oben holen`}
+                  title={b.name}
+                  className="group absolute text-left focus:outline-none cursor-pointer"
+                  style={{
+                    width: `${w}px`,
+                    height: `${h}px`,
+                    marginLeft: `${-w / 2}px`,
+                    marginTop: `${-h / 2}px`,
+                    transformStyle: 'preserve-3d',
+                    transform: `translate3d(${ox}px, ${oy}px, ${tz}px) rotateZ(${rz}deg)`,
+                    transition: 'transform 520ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  }}
+                >
+                  {/* Contact shadow on bottom-most book */}
+                  {stackDepth === 4 && (
+                    <div
+                      className="pointer-events-none absolute inset-0 rounded-r-[7px] rounded-l-[3px]"
+                      style={{
+                        transform: 'translate3d(26px, 24px, -2px) skewX(6deg)',
+                        background: 'linear-gradient(125deg, rgba(40,28,16,0.42) 0%, rgba(40,28,16,0.12) 100%)',
+                        filter: 'blur(10px)',
+                      }}
+                    />
+                  )}
+                  {/* 3D Cloth Spine (left edge) */}
+                  <div
+                    className="pointer-events-none absolute top-0 bottom-0 left-0 w-[26px]"
+                    style={{
+                      transformOrigin: 'left center',
+                      transform: 'rotateY(-90deg)',
+                      backgroundColor: b.spine,
+                      backgroundImage: 'linear-gradient(90deg, rgba(24,16,8,0.32) 0%, rgba(255,248,236,0.06) 40%, rgba(24,16,8,0.28) 100%)',
+                    }}
+                  />
+                  {/* Shaded Paper Bottom Edge */}
+                  <div
+                    className="pointer-events-none absolute left-[4px] right-[4px] bottom-[4px] h-[20px]"
+                    style={{
+                      transformOrigin: 'bottom center',
+                      transform: 'translateZ(3px) rotateX(-90deg)',
+                      background: 'repeating-linear-gradient(180deg, #CCC6BA 0px, #CCC6BA 1.1px, #B4ADA0 1.1px, #B4ADA0 2.2px)',
+                      boxShadow: 'inset 0 6px 8px -2px rgba(20,14,6,0.48)',
+                    }}
+                  />
+                  {/* Matte Cloth Top Face (slightly shaded by the books resting above it) */}
+                  <div
+                    className="absolute inset-0 transition-transform duration-300 group-hover:translate-x-[-6px]"
+                    style={{
+                      transform: 'translateZ(26px)',
+                      filter: `brightness(${(1 - stackDepth * 0.045).toFixed(2)})`,
+                    }}
+                  >
+                    {renderEditorialHardcoverContent({ binding: b, compact: true, in3DModel: true })}
+                  </div>
+                </button>
+              );
+            })}
+
+            {/* Option A: Outgoing Top Book Arcing Smoothly Out & Tucking Under to Bottom of Stack! */}
+            {stackDealAnim && (
+              <div
+                key={`deal-${stackDealAnim.id}`}
+                className={`pointer-events-none absolute ${
+                  stackDealAnim.dir >= 0 ? 'book-stack-deal-next' : 'book-stack-deal-prev'
+                }`}
+                style={{
+                  width: `${stackDealAnim.binding.closedW || 340}px`,
+                  height: `${stackDealAnim.binding.closedH || 425}px`,
+                  marginLeft: `${-(stackDealAnim.binding.closedW || 340) / 2}px`,
+                  marginTop: `${-(stackDealAnim.binding.closedH || 425) / 2}px`,
+                  transformStyle: 'preserve-3d',
+                }}
+              >
+                {renderEditorialHardcoverContent({
+                  binding: stackDealAnim.binding,
+                  compact: true,
+                  in3DModel: true,
+                })}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* True 3D Luxury Hardcover Book (34px Architectural Spine + Overhanging Cloth Boards + Recessed Shaded Paper Block + Grounded Contact Shadow) */}
         <div
           ref={hardcoverRef}
           className="absolute will-change-transform transition-[width,height,margin] duration-500 ease-out"
@@ -4735,31 +4992,70 @@ export default function App() {
             visibility: readerPhase !== 'closed' ? 'hidden' : 'visible',
           }}
         >
-          {/* 1. Back Hardcover Board (z = 0, overhangs the recessed page block by 4px) */}
+          {/* 0. Crisp Directional Golden-Hour Cast Shadow + Contact AO (Physically Attached to Bottom Board at z = -0.5px!) */}
+          <div
+            className="pointer-events-none absolute inset-0 rounded-r-[7px] rounded-l-[3px]"
+            style={{
+              transform: 'translate3d(28px, 26px, -0.5px) skewX(6deg)',
+              background: 'linear-gradient(125deg, rgba(46,32,18,0.44) 0%, rgba(46,32,18,0.30) 65%, rgba(46,32,18,0.08) 100%)',
+              filter: 'blur(9px)',
+              opacity: activeStage === 3 ? 0.92 : 0.25,
+              transition: 'opacity 500ms ease',
+            }}
+          />
+
+          {/* 1. Back Hardcover Board (z = 0, overhangs recessed page block by 5px + tight grounded contact AO) */}
           <div
             className="pointer-events-none absolute inset-0 rounded-r-[7px] rounded-l-[3px]"
             style={{
               backgroundColor: activeBinding.spine,
               transform: 'translateZ(0px)',
               boxShadow:
-                '16px 24px 36px -6px rgba(28,18,10,0.48), 4px 7px 14px rgba(28,18,10,0.34), inset 0 0 0 1px rgba(0,0,0,0.18)',
+                '2px 4px 8px rgba(24,16,8,0.62), 8px 10px 18px -2px rgba(28,18,10,0.46), 0 0 2px rgba(24,16,8,0.52), inset 0 0 0 1px rgba(0,0,0,0.22)',
             }}
           />
 
-          {/* 2. True 3D Cloth Spine (left face, spanning z: 0 -> 22px) */}
+          {/* 1b. Back Board Visible Cloth Rim — Bottom & Fore-Edge (z: 0 -> 4px) */}
           <div
-            className="pointer-events-none absolute top-0 bottom-0 left-0 w-[22px] overflow-hidden flex items-center justify-center"
+            className="pointer-events-none absolute left-0 right-0 bottom-0 h-[4px]"
+            style={{
+              transformOrigin: 'bottom center',
+              transform: 'translateZ(0px) rotateX(-90deg)',
+              backgroundColor: activeBinding.spine,
+              backgroundImage: 'linear-gradient(180deg, rgba(0,0,0,0.24) 0%, rgba(0,0,0,0.42) 100%)',
+            }}
+          />
+          <div
+            className="pointer-events-none absolute top-0 bottom-0 right-0 w-[4px]"
+            style={{
+              transformOrigin: 'right center',
+              transform: 'translateZ(0px) rotateY(90deg)',
+              backgroundColor: activeBinding.spine,
+              backgroundImage: 'linear-gradient(90deg, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.38) 100%)',
+            }}
+          />
+
+          {/* 2. True 3D Sculpted Matte Cloth Spine (left face, spanning z: 0 -> 34px) */}
+          <div
+            className="pointer-events-none absolute top-0 bottom-0 left-0 w-[34px] overflow-hidden flex items-center justify-center"
             style={{
               transformOrigin: 'left center',
               transform: 'rotateY(-90deg)',
               backgroundColor: activeBinding.spine,
               backgroundImage:
-                'linear-gradient(90deg, rgba(0,0,0,0.26) 0%, rgba(255,255,255,0.14) 38%, rgba(0,0,0,0.06) 72%, rgba(0,0,0,0.24) 100%)',
-              boxShadow: 'inset 0 2px 0 rgba(255,255,255,0.14), inset 0 -2px 0 rgba(0,0,0,0.24)',
+                'linear-gradient(90deg, rgba(28,20,12,0.28) 0%, rgba(255,248,236,0.08) 30%, rgba(28,20,12,0.04) 60%, rgba(28,20,12,0.24) 100%)',
+              boxShadow: 'inset 0 1px 0 rgba(255,248,236,0.08), inset 0 -1px 0 rgba(24,16,8,0.24)',
             }}
           >
+            <div
+              className="pointer-events-none absolute inset-0 mix-blend-multiply opacity-30"
+              style={{
+                backgroundImage: 'url(/atelier/book-cloth-texture.webp)',
+                backgroundSize: '130px 130px',
+              }}
+            />
             <span
-              className="font-mono text-[7px] uppercase tracking-[0.22em] opacity-65 truncate max-h-[70%]"
+              className="relative font-mono text-[8px] uppercase tracking-[0.24em] opacity-65 truncate max-h-[70%]"
               style={{
                 color: activeBinding.coverText,
                 writingMode: 'vertical-rl',
@@ -4769,48 +5065,68 @@ export default function App() {
             </span>
           </div>
 
-          {/* 3. Recessed Paper Textblock — Fore-Edge (Right Face, inset 4px from overhanging boards) */}
+          {/* 3. Recessed Paper Textblock — Fore-Edge (Right Face, inset 5px from overhanging boards, z: 4 -> 30px) */}
           <div
-            className="pointer-events-none absolute top-[4px] bottom-[4px] right-[4px] w-[18px]"
+            className="pointer-events-none absolute top-[5px] bottom-[5px] right-[5px] w-[26px]"
             style={{
               transformOrigin: 'right center',
-              transform: 'translateZ(2px) rotateY(90deg)',
+              transform: 'translateZ(4px) rotateY(90deg)',
               background:
-                'repeating-linear-gradient(90deg, #FBF8F2 0px, #FBF8F2 1.2px, #E3DDD0 1.2px, #E3DDD0 2.4px)',
+                'repeating-linear-gradient(90deg, #D5CFC3 0px, #D5CFC3 1.1px, #BEB7AA 1.1px, #BEB7AA 2.2px)',
               boxShadow:
-                'inset 4px 0 7px rgba(28,20,12,0.30), inset -4px 0 6px rgba(28,20,12,0.24), inset 0 1px 0 rgba(255,255,255,0.45)',
+                'inset 7px 0 9px -2px rgba(24,16,8,0.48), inset -5px 0 7px -2px rgba(24,16,8,0.36), inset 0 2px 3px rgba(255,255,255,0.22)',
             }}
           />
 
-          {/* 4. Recessed Paper Textblock — Bottom Edge (meets fore-edge cleanly at 90deg!) */}
+          {/* 4. Recessed Paper Textblock — Bottom Edge (Main visible edge on 55deg table, shaded warm taupe + deep overhang AO!) */}
           <div
-            className="pointer-events-none absolute left-[4px] right-[4px] bottom-[4px] h-[18px]"
+            className="pointer-events-none absolute left-[5px] right-[5px] bottom-[5px] h-[26px]"
             style={{
               transformOrigin: 'bottom center',
-              transform: 'translateZ(2px) rotateX(-90deg)',
+              transform: 'translateZ(4px) rotateX(-90deg)',
               background:
-                'repeating-linear-gradient(180deg, #F6F2EA 0px, #F6F2EA 1.2px, #DCD5C7 1.2px, #DCD5C7 2.4px)',
+                'repeating-linear-gradient(180deg, #D4CEC2 0px, #D4CEC2 1.1px, #B9B2A5 1.1px, #B9B2A5 2.2px)',
               boxShadow:
-                'inset 0 4px 7px rgba(28,20,12,0.28), inset 0 -4px 6px rgba(28,20,12,0.22), inset 14px 0 12px -8px rgba(28,20,12,0.24)',
+                'inset 0 8px 10px -2px rgba(22,14,6,0.54), inset 0 -6px 7px -2px rgba(22,14,6,0.40), inset 18px 0 14px -8px rgba(22,14,6,0.34)',
             }}
           />
 
-          {/* 5. Recessed Paper Textblock — Top Edge (with subtle spine headband) */}
+          {/* 5. Recessed Paper Textblock — Top Edge (catches softer upper-left window light) */}
           <div
-            className="pointer-events-none absolute left-[4px] right-[4px] top-[4px] h-[18px]"
+            className="pointer-events-none absolute left-[5px] right-[5px] top-[5px] h-[26px]"
             style={{
               transformOrigin: 'top center',
-              transform: 'translateZ(2px) rotateX(90deg)',
+              transform: 'translateZ(4px) rotateX(90deg)',
               background:
-                'repeating-linear-gradient(180deg, #FAF7F0 0px, #FAF7F0 1.2px, #E2DCD0 1.2px, #E2DCD0 2.4px)',
-              boxShadow: 'inset 0 4px 6px rgba(28,20,12,0.22), inset 0 -4px 6px rgba(28,20,12,0.20)',
+                'repeating-linear-gradient(180deg, #EFECE4 0px, #EFECE4 1.1px, #DBD5C9 1.1px, #DBD5C9 2.2px)',
+              boxShadow: 'inset 0 5px 7px rgba(28,20,12,0.28), inset 0 -5px 7px rgba(28,20,12,0.24)',
             }}
           />
 
-          {/* 6. Front Hardcover Board (z = 22px, overhangs recessed paper block cleanly on top/bottom/right!) */}
+          {/* 5b. Front Hardcover Board Visible Matte Cloth Rim — Bottom & Fore-Edge (z: 30 -> 34px) */}
+          <div
+            className="pointer-events-none absolute left-0 right-0 bottom-0 h-[4px]"
+            style={{
+              transformOrigin: 'bottom center',
+              transform: 'translateZ(30px) rotateX(-90deg)',
+              backgroundColor: activeBinding.coverBg,
+              backgroundImage: 'linear-gradient(180deg, rgba(28,20,12,0.08) 0%, rgba(28,20,12,0.26) 100%)',
+            }}
+          />
+          <div
+            className="pointer-events-none absolute top-0 bottom-0 right-0 w-[4px]"
+            style={{
+              transformOrigin: 'right center',
+              transform: 'translateZ(30px) rotateY(90deg)',
+              backgroundColor: activeBinding.coverBg,
+              backgroundImage: 'linear-gradient(90deg, rgba(28,20,12,0.06) 0%, rgba(28,20,12,0.22) 100%)',
+            }}
+          />
+
+          {/* 6. Front Hardcover Board (z = 34px, overhangs recessed paper block cleanly on top/bottom/right!) */}
           <div
             className="absolute inset-0"
-            style={{ transform: 'translateZ(22px)' }}
+            style={{ transform: 'translateZ(34px)' }}
           >
             {renderEditorialHardcoverContent({
               compact: true,
@@ -4918,8 +5234,8 @@ export default function App() {
       )}
 
       {/* ====================================================================
-          STAGE 03 FULL-STAGE INTERACTIVE 3D BOOK CAROUSEL
-          Takes the entire studio surface — drag, swipe, scroll horizontally, or click any edition!
+          STAGE 03 INTERACTIVE SWIPE SURFACE & EDITION STACK INDICATOR
+          Swipe anywhere on the travertine table to deal the top book to the bottom of the stack!
          ==================================================================== */}
       {activeStage === 2 && !bindingCraft.active && readerPhase === 'closed' && (
         <div
@@ -4939,8 +5255,8 @@ export default function App() {
             carouselDragStartXRef.current = null;
             carouselDragPxRef.current = 0;
             setCarouselDragPx(0);
-            if (dx <= -52) stepBindingCarousel(1);
-            else if (dx >= 52) stepBindingCarousel(-1);
+            if (dx <= -48) stepBindingCarousel(1);
+            else if (dx >= 48) stepBindingCarousel(-1);
           }}
           onPointerCancel={() => {
             carouselDragStartXRef.current = null;
@@ -4948,65 +5264,9 @@ export default function App() {
             setCarouselDragPx(0);
           }}
           className="fixed inset-0 z-[19] cursor-grab active:cursor-grabbing overflow-hidden"
-          style={{ perspective: '1400px' }}
         >
-          {/* Flanking Book Editions Across the Full Interactive Stage */}
-          {BOOK_BINDINGS.map((b, idx) => {
-            const total = BOOK_BINDINGS.length;
-            let rel = idx - activeBindingIndex;
-            if (rel > total / 2) rel -= total;
-            if (rel < -total / 2) rel += total;
-            if (rel === 0) return null; // Center active book is rendered by objectAnchorRef (z-20)
-
-            const absRel = Math.abs(rel);
-            const baseX = rel === -1 ? -340 : rel === 1 ? 340 : rel < 0 ? -610 : 610;
-            const x = baseX + carouselDragPx * (absRel === 1 ? 0.85 : 0.55);
-            const y = absRel === 1 ? 12 : 34;
-            const sc = absRel === 1 ? 0.78 : 0.6;
-            const rotY = rel * -16;
-            const rotZ = rel * 3;
-            const op = absRel === 1 ? 1 : 0.72;
-            const bright = absRel === 1 ? 0.96 : 0.9;
-
-            return (
-              <button
-                key={b.id}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setBookBindingId(b.id);
-                }}
-                aria-label={`Vorlage ${b.name} auswählen`}
-                className="group absolute left-[58%] sm:left-[60%] top-[48%] text-left focus:outline-none"
-                style={{
-                  width: `${b.closedW || 340}px`,
-                  height: `${b.closedH || 425}px`,
-                  marginLeft: `${-(b.closedW || 340) / 2}px`,
-                  marginTop: `${-(b.closedH || 425) / 2}px`,
-                  opacity: op,
-                  filter: `brightness(${bright})`,
-                  zIndex: absRel === 1 ? 18 : 16,
-                  transform: `translate3d(${x.toFixed(1)}px, ${y}px, ${absRel === 1 ? -60 : -140}px) rotateY(${rotY}deg) rotateZ(${rotZ}deg) scale(${sc})`,
-                  transition:
-                    carouselDragStartXRef.current !== null
-                      ? 'none'
-                      : 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 420ms ease, filter 300ms ease',
-                }}
-              >
-                <div className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]">
-                  {renderEditorialHardcoverContent({ binding: b, compact: true })}
-                </div>
-                <div className="mt-3 text-center opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                  <span className="inline-block px-3 py-1 rounded-full bg-[#23201D]/82 backdrop-blur-xs text-[#FAF8F4] font-mono text-[10px] uppercase tracking-[0.16em] shadow-md">
-                    {b.name}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-
-          {/* Subtle Stage Carousel Controls & Edition Indicator Below the Active Book */}
-          <div className="pointer-events-none fixed left-[58%] sm:left-[60%] top-[calc(48%+235px)] sm:top-[calc(48%+252px)] -translate-x-1/2 z-30 flex items-center gap-3">
+          {/* Subtle Stack Switcher Controls Below the Grounded Tabletop Book Stack */}
+          <div className="pointer-events-none fixed left-1/2 bottom-16 sm:bottom-10 -translate-x-1/2 z-30 flex items-center gap-3">
             <button
               type="button"
               onClick={(e) => {
@@ -5028,7 +5288,10 @@ export default function App() {
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setBookBindingId(b.id);
+                      if (b.id !== bookBindingId) {
+                        triggerStackDeal(activeBinding, 1);
+                        setBookBindingId(b.id);
+                      }
                     }}
                     title={b.name}
                     aria-label={`Vorlage ${b.name} auswählen`}
@@ -5670,17 +5933,21 @@ export default function App() {
                 style={{ opacity: readerPhase === 'animating_close' ? 1 : 0 }}
               />
 
-              {/* 3D Book Rig — anchored at dead-center spine (centerX, centerY - spreadH/2) and driven continuously by rAF */}
+              {/* 3D Book Rig — centered at (centerX - halfW/2, centerY - spreadH/2) with initial pose locked 1:1 on frame 0 */}
               <div
                 ref={openBookRigRef}
                 className="absolute will-change-transform"
                 style={{
-                  left: `${centerX}px`,
+                  left: `${centerX - halfW / 2}px`,
                   top: `${centerY - spreadH / 2}px`,
                   width: `${halfW}px`,
                   height: `${spreadH}px`,
-                  transformOrigin: 'left center',
+                  transformOrigin: 'center center',
                   transformStyle: 'preserve-3d',
+                  transform:
+                    readerPhase === 'animating_close'
+                      ? `translate3d(${(halfW / 2).toFixed(1)}px, 0px, 0px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1, 1)`
+                      : `translate3d(${(bookTransitionGeom.startCenterX - centerX).toFixed(1)}px, ${(bookTransitionGeom.startCenterY - centerY).toFixed(1)}px, 0px) rotateX(${bookTransitionGeom.startRotX.toFixed(2)}deg) rotateY(${bookTransitionGeom.startRotY.toFixed(2)}deg) rotateZ(${bookTransitionGeom.startRotZ.toFixed(2)}deg) scale(${(bookTransitionGeom.startW / halfW).toFixed(4)}, ${(bookTransitionGeom.startH / spreadH).toFixed(4)})`,
                 }}
               >
                 {/* RIGHT HALF BASE (Visible immediately underneath as the cloth cover blooms open!) */}
@@ -5773,7 +6040,7 @@ export default function App() {
           FULL-SCREEN GALLERY BOOK READER (OPENED FROM THE COFFEE TABLE)
          ==================================================================== */}
       {isFullScreen && compiledBook.spreads.length > 0 && (
-        <div className="fixed inset-0 z-50 bg-[#181614] text-[#FAF9F6] flex flex-col justify-between p-4 sm:p-8 select-none">
+        <div className="fixed inset-0 z-50 bg-[#181614] text-[#FAF9F6] flex flex-col justify-between p-3 sm:p-5 overflow-hidden select-none">
           <div className="reader-chrome-in flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <span className="font-serif text-base sm:text-lg truncate opacity-90">
@@ -5825,7 +6092,7 @@ export default function App() {
           </div>
 
           {viewMode === 'spread' ? (
-            <div className="flex-1 min-h-0 flex items-center justify-center my-4 relative">
+            <div className="flex-1 min-h-0 flex items-center justify-center my-2 relative">
               <button
                 type="button"
                 onClick={() => setCurrentSpreadIdx((i) => Math.max(-1, i - 1))}
@@ -5839,14 +6106,14 @@ export default function App() {
               <div
                 className="w-full mx-auto flex items-center justify-center px-0 md:px-14"
                 style={{
-                  maxWidth: `min(74rem, calc((100vh - 175px) * ${activeBinding.spreadRatio || 1.6}))`,
+                  maxWidth: `min(calc(100vw - 24px), calc((100vh - 152px) * ${activeBinding.spreadRatio || 1.6} + 112px))`,
                 }}
               >
                 {currentSpreadIdx === -1 ? (
                   <div
                     className="w-full"
                     style={{
-                      maxWidth: `${activeBinding.closedW || 360}px`,
+                      maxWidth: `min(calc(100vw - 120px), calc((100vh - 130px) * ${(activeBinding.closedW || 340) / (activeBinding.closedH || 425)}))`,
                       aspectRatio: `${activeBinding.closedW || 340} / ${activeBinding.closedH || 425}`,
                     }}
                   >
