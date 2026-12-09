@@ -1,1 +1,33 @@
 @import "tailwindcss";
+
+html {
+  scroll-behavior: smooth;
+  background-color: #EAE7E1;
+}
+
+@keyframes candlePulse {
+  0%, 100% {
+    opacity: 0.62;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.06);
+  }
+}
+
+.candle-glow {
+  animation: candlePulse 4.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .parallax-layer {
+    transform: none !important;
+  }
+  .candle-glow {
+    animation: none;
+  }
+}
