@@ -22,3 +22,6 @@ dist-ssr
 .vscode/*
 !.vscode/extensions.json
 .idea
+
+# Local private test photo sets (never commit)
+assets/

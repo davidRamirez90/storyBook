@@ -42,50 +42,125 @@ html, body, #root {
   animation: printLand 0.78s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* "Durchblättern" physical stack flip animations */
-@keyframes flickRightKept {
+/* Kept print sliding smoothly under the top ribbed cotton sheet into the inner pages */
+@keyframes printSlideIntoPages {
   0% {
-    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    transform: translate3d(0, 0, 0) rotate(-1.5deg) scale(1);
     opacity: 1;
   }
-  35% {
-    transform: translate3d(32px, -28px, 30px) rotate(6deg) scale(1.04);
+  28% {
+    transform: translate3d(115px, -16px, 0) rotate(2deg) scale(0.96);
+    opacity: 1;
+  }
+  72% {
+    transform: translate3d(305px, 4px, 0) rotate(0.5deg) scale(0.84);
     opacity: 1;
   }
   100% {
-    transform: translate3d(260px, -46px, 0) rotate(18deg) scale(0.92);
+    transform: translate3d(395px, 8px, 0) rotate(0deg) scale(0.76);
     opacity: 0;
   }
 }
 
-@keyframes flickLeftCulled {
+/* Culled print softly drifting aside on the desk */
+@keyframes printDriftAside {
   0% {
-    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
-    opacity: 1;
-  }
-  35% {
-    transform: translate3d(-26px, -14px, 20px) rotate(-5deg) scale(0.98);
-    opacity: 0.85;
+    transform: translate3d(0, 0, 10px) rotate(0deg) scale(1);
+    opacity: 0.95;
   }
   100% {
-    transform: translate3d(-240px, 24px, 0) rotate(-16deg) scale(0.86);
+    transform: translate3d(-160px, 68px, -10px) rotate(-14deg) scale(0.76);
     opacity: 0;
   }
 }
 
-.flick-kept {
-  animation: flickRightKept 0.42s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+.print-slide-into-pages {
+  animation: printSlideIntoPages 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.flick-culled {
-  animation: flickLeftCulled 0.42s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+.print-drift-aside {
+  animation: printDriftAside 0.56s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+/* Open unbound spread softly unfolding & rearranging photos during composition */
+@keyframes spreadArrangeIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.spread-arrange-in {
+  animation: spreadArrangeIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Subtle embossed sheen sweep when the title is pressed onto the cloth cover */
+@keyframes embossSheen {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.emboss-sheen {
+  animation: embossSheen 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 3D Book Opening / Closing helpers */
+.book-3d-stage {
+  perspective: 2000px;
+  perspective-origin: 50% 50%;
+}
+
+.book-3d-leaf {
+  transform-style: preserve-3d;
+  transform-origin: left center;
+}
+
+.book-3d-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.book-3d-face-back {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: rotateY(180deg);
+}
+
+@keyframes readerChromeIn {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.reader-chrome-in {
+  animation: readerChromeIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .candle-glow,
   .print-land,
-  .flick-kept,
-  .flick-culled {
+  .print-glide-into-book,
+  .print-drift-aside,
+  .plate-settle,
+  .emboss-sheen {
     animation: none;
   }
 }
