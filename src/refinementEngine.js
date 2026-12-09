@@ -68,7 +68,7 @@ export function detectBurstClusters(photos, options = {}) {
     temporalWindowMs = 180_000, // 3 minutes EXIF window (catches re-framed & mirrored selfies)
     seqGapMax = 4, // within 4 consecutive shutter numbers
     temporalSimThreshold = 0.58, // same-scene / different-angle bursts within 3 min EXIF
-    seqSimThreshold = 0.66, // consecutive shutter numbers with similar palette
+    seqSimThreshold = 0.80, // consecutive shutter numbers without EXIF require tighter visual match
     globalDupThreshold = 0.89, // exact/near-exact duplicate regardless of timestamp (e.g. "IMG_2977 (1).jpeg")
     maxClusterSize = 6,
   } = options;
@@ -267,9 +267,63 @@ async function drawPageSlotToCanvas(ctx, page, x, y, w, h, pageNum) {
   if (page.template === 'fullPage' && page.photos[0]) {
     try {
       const img = await loadImageFromDataUrl(page.photos[0].dataUrl);
-      drawCoverImage(ctx, img, innerX, innerY, innerW, innerH, page.photos[0].meta?.objectPosition);
+      if (page.styleVariant === 'bleed') {
+        drawCoverImage(ctx, img, x, y, w, h, page.photos[0].meta?.objectPosition);
+      } else if (page.styleVariant === 'quietSolo') {
+        const qw = innerW * 0.72;
+        const qh = innerH * 0.72;
+        drawCoverImage(
+          ctx,
+          img,
+          innerX + (innerW - qw) / 2,
+          innerY + (innerH - qh) / 2,
+          qw,
+          qh,
+          page.photos[0].meta?.objectPosition
+        );
+      } else {
+        drawCoverImage(ctx, img, innerX, innerY, innerW, innerH, page.photos[0].meta?.objectPosition);
+      }
     } catch {
       // ignore
+    }
+  } else if (page.template === 'threeUp') {
+    const photos3 = page.photos.slice(0, 3);
+    if (page.layoutDir === 'leftHero') {
+      const lw = Math.round((innerW - gap) * 0.57);
+      const rw = innerW - gap - lw;
+      const rh = (innerH - gap) / 2;
+      const boxes = [
+        [innerX, innerY, lw, innerH],
+        [innerX + lw + gap, innerY, rw, rh],
+        [innerX + lw + gap, innerY + rh + gap, rw, rh],
+      ];
+      for (let i = 0; i < photos3.length; i++) {
+        try {
+          const img = await loadImageFromDataUrl(photos3[i].dataUrl);
+          drawCoverImage(ctx, img, ...boxes[i], photos3[i].meta?.objectPosition);
+        } catch {
+          // ignore
+        }
+      }
+    } else {
+      // topHero: 1 wide hero on top (58% height) + 2 supporting frames below (42% height)
+      const th = Math.round((innerH - gap) * 0.58);
+      const bh = innerH - gap - th;
+      const bw = (innerW - gap) / 2;
+      const boxes = [
+        [innerX, innerY, innerW, th],
+        [innerX, innerY + th + gap, bw, bh],
+        [innerX + bw + gap, innerY + th + gap, bw, bh],
+      ];
+      for (let i = 0; i < photos3.length; i++) {
+        try {
+          const img = await loadImageFromDataUrl(photos3[i].dataUrl);
+          drawCoverImage(ctx, img, ...boxes[i], photos3[i].meta?.objectPosition);
+        } catch {
+          // ignore
+        }
+      }
     }
   } else if (page.template === 'twoUp') {
     const photos2 = page.photos.slice(0, 2);
@@ -325,12 +379,12 @@ async function drawPageSlotToCanvas(ctx, page, x, y, w, h, pageNum) {
   ctx.fillText(String(pageNum), x + w - margin, y + h - margin + 4);
 }
 
-export async function renderProofSheetDataUrl(spreadsSlice, startSpreadIndex = 0) {
+export async function renderProofSheetDataUrl(spreadsSlice, startSpreadIndex = 0, spreadRatio = 1.6) {
   const count = Math.min(spreadsSlice.length, 4);
   const cols = 2;
   const rows = count <= 2 ? 1 : 2;
   const spreadW = 580;
-  const spreadH = 362; // 16:10 aspect
+  const spreadH = Math.round(spreadW / Math.max(1.2, spreadRatio));
   const pad = 28;
   const labelH = 26;
 
@@ -600,8 +654,13 @@ export async function runStageABurstDedup({
   let totalCostUsd = 0;
 
   if (clusters.length === 0) {
+    if (engineMode === 'simulator') {
+      await new Promise((r) => setTimeout(r, 1100));
+    }
     return { suppressedIds, burstLogs, clustersFound: 0, totalCalls, totalInputTokens, totalOutputTokens, totalCostUsd };
   }
+
+  const simClusterDelayMs = engineMode === 'simulator' ? Math.max(140, Math.min(340, Math.round(1800 / clusters.length))) : 0;
 
   for (let idx = 0; idx < clusters.length; idx++) {
     const cluster = clusters[idx];
@@ -609,6 +668,10 @@ export async function runStageABurstDedup({
 
     let keeperIds = new Set();
     let areNearDups = true;
+
+    if (engineMode === 'simulator') {
+      await new Promise((r) => setTimeout(r, simClusterDelayMs));
+    }
 
     if ((engineMode === 'decisions' || engineMode === 'gemini_vision') && apiKey) {
       try {
@@ -793,6 +856,8 @@ export async function runStageBProofCritic({
   chapterWeights,
   chapterSpreadDeltas,
   initialConstraints,
+  bookFormat = 'portrait',
+  spreadRatio = 1.6,
   compileFn,
   engineMode = 'simulator',
   apiKey = '',
@@ -800,7 +865,15 @@ export async function runStageBProofCritic({
   onProgress = null,
 }) {
   let currentConstraints = cloneConstraints(initialConstraints || {});
-  let currentBook = compileFn(photos, bookConfig, layer2Questions, chapterWeights, chapterSpreadDeltas, currentConstraints);
+  let currentBook = compileFn(
+    photos,
+    bookConfig,
+    layer2Questions,
+    chapterWeights,
+    chapterSpreadDeltas,
+    currentConstraints,
+    bookFormat
+  );
 
   let bestConstraints = cloneConstraints(currentConstraints);
   let bestBook = currentBook;
@@ -847,15 +920,23 @@ export async function runStageBProofCritic({
     let mutationsThisPass = 0;
     const reports = [];
 
+    const simSheetDelayMs =
+      engineMode === 'simulator'
+        ? Math.max(160, Math.min(380, Math.round(1400 / Math.max(1, sheets.length))))
+        : 0;
+
     for (let sIdx = 0; sIdx < sheets.length; sIdx++) {
       const sheet = sheets[sIdx];
       const sig = getSheetSignature(sheet.spreads);
       let answers = sheetCache.get(sig);
 
       if (!answers) {
+        if (engineMode === 'simulator') {
+          await new Promise((r) => setTimeout(r, simSheetDelayMs));
+        }
         if ((engineMode === 'decisions' || engineMode === 'gemini_vision') && apiKey) {
           try {
-            const { base64NoPrefix } = await renderProofSheetDataUrl(sheet.spreads, sheet.startSpreadIdx);
+            const { base64NoPrefix } = await renderProofSheetDataUrl(sheet.spreads, sheet.startSpreadIdx, spreadRatio);
             const questions = buildProofSheetCriticQuestions(sheet.spreads.length);
             const res = await callCompositeCritic({
               base64NoPrefix,
@@ -997,11 +1078,24 @@ export async function runStageBProofCritic({
       (r) => r.score >= 2.35 && r.dupFlag === 'none' && r.cropFlag === 'none' && r.moodFlag === 'none'
     );
     if (allClean || mutationsThisPass === 0 || pass === maxPasses) {
+      // In Offline Demo Simulator, show a brief second composition beat if Pass 1 finished early
+      if (engineMode === 'simulator' && pass === 1) {
+        onProgress?.({ pass: 2, maxPasses, totalSheets: sheets.length, doneSheets: 0 });
+        await new Promise((r) => setTimeout(r, 1200));
+      }
       break;
     }
 
     currentConstraints = nextConstraints;
-    currentBook = compileFn(photos, bookConfig, layer2Questions, chapterWeights, chapterSpreadDeltas, currentConstraints);
+    currentBook = compileFn(
+      photos,
+      bookConfig,
+      layer2Questions,
+      chapterWeights,
+      chapterSpreadDeltas,
+      currentConstraints,
+      bookFormat
+    );
   }
 
   return {

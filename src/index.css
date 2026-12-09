@@ -82,20 +82,41 @@ html, body, #root {
   animation: printDriftAside 0.56s cubic-bezier(0.32, 0.72, 0, 1) forwards;
 }
 
-/* Open unbound spread softly unfolding & rearranging photos during composition */
-@keyframes spreadArrangeIn {
+/* Gentle 3D paper page-turn inside the open unbound cotton signature */
+@keyframes unboundPageTurn {
   0% {
-    opacity: 0;
-    transform: scale(0.95) translateY(8px);
+    transform: rotateY(0deg);
+    box-shadow: -2px 0 8px rgba(28, 22, 16, 0.06);
+  }
+  50% {
+    transform: rotateY(-90deg);
+    box-shadow: -14px 4px 24px rgba(28, 22, 16, 0.22);
   }
   100% {
-    opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: rotateY(-180deg);
+    box-shadow: -2px 0 8px rgba(28, 22, 16, 0.04);
   }
 }
 
-.spread-arrange-in {
-  animation: spreadArrangeIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+.unbound-page-turn {
+  transform-style: preserve-3d;
+  transform-origin: left center;
+  animation: unboundPageTurn 0.72s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+/* Tactile vertical laid/ribbed cotton paper grain */
+.cotton-ribbed-surface {
+  background-color: #EFECE5;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.26) 0px,
+      rgba(255, 255, 255, 0.26) 1px,
+      rgba(120, 110, 96, 0.05) 1px,
+      rgba(120, 110, 96, 0.05) 3px
+    ),
+    url(/atelier/paper-grain-tile.webp);
+  background-size: auto, 280px 280px;
 }
 
 /* Subtle embossed sheen sweep when the title is pressed onto the cloth cover */
