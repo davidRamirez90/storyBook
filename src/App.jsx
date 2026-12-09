@@ -1444,9 +1444,21 @@ function compilePhotoBook(photos, config, layer2Questions) {
 // ============================================================================
 // 8. MAIN APPLICATION COMPONENT (SCANDINAVIAN MINIMALIST STUDIO)
 // ============================================================================
+// ============================================================================
+// BOOKBINDING CLOTH PALETTES (Tactile Cover & Binding Swatches)
+// ============================================================================
+const BOOK_BINDINGS = [
+  { id: 'linen', name: 'Linen', coverBg: '#E7E0D4', coverText: '#2A2622', spine: '#D1C7B6', trim: '#B86B4B', muted: '#7A7368' },
+  { id: 'terracotta', name: 'Clay', coverBg: '#B4694D', coverText: '#FAF6F0', spine: '#95523A', trim: '#F4DFC8', muted: '#E8CFC2' },
+  { id: 'sage', name: 'Sage', coverBg: '#4D6559', coverText: '#F6F4EF', spine: '#3B5046', trim: '#D8E4DD', muted: '#B8C9C0' },
+  { id: 'charcoal', name: 'Ink', coverBg: '#262422', coverText: '#F4F0E8', spine: '#191716', trim: '#D9B487', muted: '#9E978E' },
+  { id: 'sand', name: 'Oat', coverBg: '#CFC3B1', coverText: '#2A2622', spine: '#BAA991', trim: '#7A563E', muted: '#696054' },
+];
+
 export default function App() {
-  // Primary 3-step flow: 1 = Story, 2 = Photos, 3 = Book
+  // Primary 3-stage bookbinding journey: 1 = Cover, 2 = Prints, 3 = Book
   const [activeStep, setActiveStep] = useState(1);
+  const [bookBindingId, setBookBindingId] = useState('linen');
 
   // Out-of-the-way Advanced Studio Drawer ('api' | 'schema' | 'logs')
   const [studioOpen, setStudioOpen] = useState(false);
@@ -1476,7 +1488,7 @@ export default function App() {
   // Step 1: Story & Schema State
   const [activePresetId, setActivePresetId] = useState('wedding');
   const [storyTitle, setStoryTitle] = useState(LAYER_2_PRESETS.wedding.name);
-  const [storyPrompt, setStoryPrompt] = useState(LAYER_2_PRESETS.wedding.promptText);
+  const [storyPrompt, setStoryPrompt] = useState('');
   const [layer2Questions, setLayer2Questions] = useState(LAYER_2_PRESETS.wedding.questions);
   const [disabledQuestions, setDisabledQuestions] = useState({});
   const [schemaSubTab, setSchemaSubTab] = useState('layer2'); // 'layer1' | 'layer2' | 'payload'
@@ -1499,7 +1511,7 @@ export default function App() {
   });
   const fileInputRef = useRef(null);
 
-  // Step 3: Book Configuration & Preview State
+  // Step 3: Book Configuration & Preview State (-1 = Front Cover, 0..N-1 = Spreads)
   const [bookConfig, setBookConfig] = useState({
     targetSpreads: 20,
     cullThreshold: 0.72,
@@ -1511,15 +1523,20 @@ export default function App() {
       fourUp: true,
     },
   });
-  const [currentSpreadIdx, setCurrentSpreadIdx] = useState(0);
+  const [currentSpreadIdx, setCurrentSpreadIdx] = useState(-1);
   const [viewMode, setViewMode] = useState('spread'); // 'spread' | 'flatplan'
   const [showArtDirectorOverlay, setShowArtDirectorOverlay] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(false);
   const touchStartXRef = useRef(null);
 
+  const activeBinding = useMemo(
+    () => BOOK_BINDINGS.find((b) => b.id === bookBindingId) || BOOK_BINDINGS[0],
+    [bookBindingId]
+  );
+
   const showToast = useCallback((message, type = 'info') => {
     setToast({ message, type });
-    setTimeout(() => setToast(null), 3400);
+    setTimeout(() => setToast(null), 2800);
   }, []);
 
   const addDebugLog = useCallback((entry) => {
@@ -1560,12 +1577,12 @@ export default function App() {
     [photos, bookConfig, layer2Questions]
   );
 
-  // Keep spread index in bounds when targetSpreads or templates change
+  // Keep spread index in bounds (-1 for Cover, 0..N-1 for spreads)
   useEffect(() => {
     if (compiledBook.spreads.length > 0 && currentSpreadIdx >= compiledBook.spreads.length) {
       setCurrentSpreadIdx(compiledBook.spreads.length - 1);
-    } else if (compiledBook.spreads.length === 0 && currentSpreadIdx !== 0) {
-      setCurrentSpreadIdx(0);
+    } else if (compiledBook.spreads.length === 0 && currentSpreadIdx !== -1) {
+      setCurrentSpreadIdx(-1);
     }
   }, [compiledBook.spreads.length, currentSpreadIdx]);
 
@@ -1575,9 +1592,9 @@ export default function App() {
     const onKeyDown = (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       if (e.key === 'ArrowRight') {
-        setCurrentSpreadIdx((i) => Math.min(Math.max(0, compiledBook.spreads.length - 1), i + 1));
+        setCurrentSpreadIdx((i) => Math.min(Math.max(-1, compiledBook.spreads.length - 1), i + 1));
       } else if (e.key === 'ArrowLeft') {
-        setCurrentSpreadIdx((i) => Math.max(0, i - 1));
+        setCurrentSpreadIdx((i) => Math.max(-1, i - 1));
       } else if (e.key === 'Escape' && isFullScreen) {
         setIsFullScreen(false);
         if (document.fullscreenElement) {
@@ -1621,9 +1638,9 @@ export default function App() {
     touchStartXRef.current = null;
     if (Math.abs(delta) < 42) return;
     if (delta < 0) {
-      setCurrentSpreadIdx((i) => Math.min(Math.max(0, compiledBook.spreads.length - 1), i + 1));
+      setCurrentSpreadIdx((i) => Math.min(Math.max(-1, compiledBook.spreads.length - 1), i + 1));
     } else {
-      setCurrentSpreadIdx((i) => Math.max(0, i - 1));
+      setCurrentSpreadIdx((i) => Math.max(-1, i - 1));
     }
   };
 
@@ -1637,10 +1654,9 @@ export default function App() {
     if (!preset) return;
     setActivePresetId(preset.id);
     setStoryTitle(preset.name);
-    setStoryPrompt(preset.promptText);
+    setStoryPrompt('');
     setLayer2Questions(preset.questions);
     setDisabledQuestions({});
-    showToast(`Story set to "${preset.name}".`, 'success');
   };
 
   const handleGenerateLayer2 = async () => {
@@ -1809,6 +1825,7 @@ export default function App() {
     const concurrency = 4;
     let cursor = 0;
     let completed = 0;
+    let successCount = 0;
 
     const worker = async () => {
       while (cursor < snapshot.length) {
@@ -1846,6 +1863,7 @@ export default function App() {
           }
 
           const latencyMs = Math.round(performance.now() - t0);
+          successCount += 1;
           setPhotos((prev) =>
             prev.map((p) =>
               p.id === photo.id ? { ...p, status: 'done', answers, usage, latencyMs, error: null } : p
@@ -1884,7 +1902,11 @@ export default function App() {
 
     await Promise.all(Array.from({ length: Math.min(concurrency, snapshot.length) }, () => worker()));
     setIsClassifying(false);
-    showToast(`Finished analyzing ${snapshot.length} photos!`, 'success');
+    if (successCount > 0) {
+      setCurrentSpreadIdx(-1);
+      setViewMode('spread');
+      setActiveStep(3);
+    }
   };
 
   const handleExportJSON = () => {
@@ -2065,7 +2087,146 @@ export default function App() {
     );
   };
 
-  const renderSpreadCanvas = (spread, idx) => {
+  const renderLayoutGlyph = (key) => {
+    if (key === 'twoPageSpread') {
+      return (
+        <span className="relative inline-flex w-6 h-4 rounded-[2px] border border-current overflow-hidden">
+          <span className="w-full h-full bg-current opacity-30" />
+          <span className="absolute inset-y-0 left-1/2 w-px bg-current opacity-60" />
+        </span>
+      );
+    }
+    if (key === 'fullPage') {
+      return (
+        <span className="inline-flex w-6 h-4 gap-[2px]">
+          <span className="flex-1 rounded-[1.5px] border border-current bg-current/25" />
+          <span className="flex-1 rounded-[1.5px] border border-current bg-current/25" />
+        </span>
+      );
+    }
+    if (key === 'twoUp') {
+      return (
+        <span className="inline-flex flex-col w-4 h-4 gap-[2px]">
+          <span className="flex-1 rounded-[1px] border border-current bg-current/25" />
+          <span className="flex-1 rounded-[1px] border border-current bg-current/25" />
+        </span>
+      );
+    }
+    return (
+      <span className="grid grid-cols-2 grid-rows-2 w-4 h-4 gap-[2px]">
+        <span className="rounded-[1px] border border-current bg-current/25" />
+        <span className="rounded-[1px] border border-current bg-current/25" />
+        <span className="rounded-[1px] border border-current bg-current/25" />
+        <span className="rounded-[1px] border border-current bg-current/25" />
+      </span>
+    );
+  };
+
+  const renderFrontCover = ({ editable = false, onOpen = null, darkBackdrop = false } = {}) => {
+    const coverPhoto = compiledBook.spreads[0]?.photos?.[0] || compiledBook.spreads[0]?.left?.photos?.[0] || null;
+    const isInteractiveOpen = Boolean(onOpen);
+
+    return (
+      <div
+        onClick={isInteractiveOpen ? onOpen : undefined}
+        onTouchStart={isInteractiveOpen ? handleTouchStart : undefined}
+        onTouchEnd={isInteractiveOpen ? handleTouchEnd : undefined}
+        className={`relative mx-auto w-full max-w-[320px] sm:max-w-[350px] aspect-[4/5] select-none transition-transform duration-300 ${
+          isInteractiveOpen ? 'cursor-pointer group hover:-translate-y-0.5' : ''
+        }`}
+      >
+        {/* Stacked Paper Edges Peeking on Right */}
+        <div
+          className="absolute top-[6px] bottom-[6px] -right-[7px] w-[10px] rounded-r-[3px] border-y border-r border-[#D6D0C5]"
+          style={{
+            background:
+              'repeating-linear-gradient(90deg, #FAF8F3 0px, #FAF8F3 1.5px, #E8E3D9 1.5px, #E8E3D9 3px)',
+          }}
+        />
+
+        {/* Hardcover Cloth Board */}
+        <div
+          className="relative w-full h-full rounded-r-[8px] rounded-l-[3px] overflow-hidden flex flex-col justify-between p-7 sm:p-9 transition-colors duration-300"
+          style={{
+            backgroundColor: activeBinding.coverBg,
+            color: activeBinding.coverText,
+            boxShadow: darkBackdrop
+              ? '0 28px 65px -15px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.18)'
+              : '0 24px 50px -16px rgba(35,32,29,0.28), inset 0 1px 0 rgba(255,255,255,0.25)',
+          }}
+        >
+          {/* Subtle Linen Weave Texture */}
+          <div
+            className="pointer-events-none absolute inset-0 opacity-[0.07]"
+            style={{
+              backgroundImage:
+                'radial-gradient(rgba(0,0,0,0.6) 0.5px, transparent 0.5px)',
+              backgroundSize: '4px 4px',
+            }}
+          />
+
+          {/* Left Spine Binding Groove */}
+          <div
+            className="pointer-events-none absolute inset-y-0 left-0 w-7"
+            style={{
+              background: `linear-gradient(90deg, ${activeBinding.spine} 0%, ${activeBinding.spine}CC 65%, rgba(0,0,0,0.14) 84%, rgba(255,255,255,0.14) 92%, transparent 100%)`,
+            }}
+          />
+
+          {/* Debossed Inner Frame */}
+          <div className="relative z-10 flex-1 ml-3 border border-current/20 rounded-[2px] flex flex-col items-center justify-between px-5 py-7 text-center">
+            <div className="w-6 h-px opacity-40" style={{ backgroundColor: activeBinding.coverText }} />
+
+            <div className="w-full space-y-4">
+              {editable ? (
+                <input
+                  type="text"
+                  value={storyTitle}
+                  onChange={(e) => setStoryTitle(e.target.value)}
+                  aria-label="Book title"
+                  placeholder="Untitled"
+                  className="w-full bg-transparent text-center font-serif text-2xl sm:text-3xl font-normal tracking-tight focus:outline-none border-b border-transparent focus:border-current/30 pb-1 transition-colors"
+                  style={{ color: activeBinding.coverText }}
+                />
+              ) : (
+                <h2 className="font-serif text-2xl sm:text-3xl font-normal tracking-tight leading-snug">
+                  {storyTitle || 'Untitled'}
+                </h2>
+              )}
+
+              {/* Subtle Inset Tip-In Photo Window once photos are bound */}
+              {!editable && coverPhoto && (
+                <div className="mx-auto w-32 h-24 sm:w-36 sm:h-28 rounded-[2px] overflow-hidden shadow-inner ring-1 ring-black/15">
+                  <img
+                    src={coverPhoto.dataUrl}
+                    alt=""
+                    className="w-full h-full object-cover"
+                    style={{ objectPosition: coverPhoto.meta?.objectPosition || '50% 50%' }}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2 flex flex-col items-center">
+              <div className="w-6 h-px opacity-40" style={{ backgroundColor: activeBinding.coverText }} />
+              {isInteractiveOpen ? (
+                <span className="inline-flex items-center gap-1 text-[11px] tracking-[0.22em] uppercase opacity-75 group-hover:opacity-100 transition-opacity">
+                  <span>Open</span>
+                  <ChevronRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5" />
+                </span>
+              ) : (
+                <span className="text-[10px] tracking-[0.24em] uppercase opacity-55">
+                  Folio
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderSpreadCanvas = (spread, idx, { interactive = true } = {}) => {
     if (!spread) return null;
     const leftPageNum = idx * 2 + 1;
     const rightPageNum = idx * 2 + 2;
@@ -2074,59 +2235,83 @@ export default function App() {
       <div
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="relative w-full aspect-[16/10] bg-[#FCFBF8] rounded-[4px] shadow-2xl overflow-hidden flex border border-[#DDD8CE]"
+        className="relative w-full p-[6px] sm:p-[9px] rounded-[7px] shadow-2xl transition-colors duration-300"
+        style={{ backgroundColor: activeBinding.coverBg }}
       >
-        {spread.type === 'twoPageSpread' && spread.photos[0] ? (
-          <div className="relative w-full h-full">
-            <img
-              src={spread.photos[0].dataUrl}
-              alt={spread.photos[0].name}
-              className="w-full h-full object-cover"
-              style={{ objectPosition: spread.photos[0].meta.objectPosition || '50% 50%' }}
-            />
-            <div
-              className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-10"
-              style={{
-                background:
-                  'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.16) 48%, rgba(0,0,0,0.26) 50%, rgba(0,0,0,0.14) 52%, rgba(0,0,0,0) 100%)',
-              }}
-            />
-            {showArtDirectorOverlay && (
-              <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between bg-[#1C1917]/80 backdrop-blur-xs text-white px-4 py-2 rounded-lg text-xs">
-                <div className="min-w-0 pr-3">
-                  <span className="uppercase tracking-wider text-[10px] text-[#E5B278] font-medium">
-                    Panoramic Spread • {spread.chapter.replace(/_/g, ' ')}
+        <div className="relative w-full aspect-[16/10] bg-[#FCFBF8] rounded-[3px] overflow-hidden flex border border-[#DDD8CE]">
+          {spread.type === 'twoPageSpread' && spread.photos[0] ? (
+            <div className="relative w-full h-full">
+              <img
+                src={spread.photos[0].dataUrl}
+                alt={spread.photos[0].name}
+                className="w-full h-full object-cover"
+                style={{ objectPosition: spread.photos[0].meta.objectPosition || '50% 50%' }}
+              />
+              <div
+                className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-10"
+                style={{
+                  background:
+                    'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.16) 48%, rgba(0,0,0,0.26) 50%, rgba(0,0,0,0.14) 52%, rgba(0,0,0,0) 100%)',
+                }}
+              />
+              {showArtDirectorOverlay && (
+                <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between bg-[#1C1917]/80 backdrop-blur-xs text-white px-4 py-2 rounded-lg text-xs">
+                  <div className="min-w-0 pr-3">
+                    <span className="uppercase tracking-wider text-[10px] text-[#E5B278] font-medium">
+                      Panoramic • {spread.chapter.replace(/_/g, ' ')}
+                    </span>
+                    <div className="truncate mt-0.5 text-[11px]">{spread.placementReason}</div>
+                  </div>
+                  <span className="font-serif text-xs shrink-0 opacity-80">
+                    {leftPageNum}–{rightPageNum}
                   </span>
-                  <div className="truncate mt-0.5 text-[11px]">{spread.placementReason}</div>
                 </div>
-                <span className="font-serif text-xs shrink-0 opacity-80">
-                  {leftPageNum}–{rightPageNum}
-                </span>
-              </div>
-            )}
-          </div>
-        ) : (
-          <>
-            <div className="w-1/2 h-full relative">{renderPageSlot(spread.left, leftPageNum)}</div>
-            <div className="w-1/2 h-full relative">{renderPageSlot(spread.right, rightPageNum)}</div>
-            <div
-              className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-8"
-              style={{
-                background:
-                  'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.06) 46%, rgba(0,0,0,0.15) 50%, rgba(0,0,0,0.06) 54%, rgba(0,0,0,0) 100%)',
-              }}
-            />
-          </>
-        )}
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="w-1/2 h-full relative">{renderPageSlot(spread.left, leftPageNum)}</div>
+              <div className="w-1/2 h-full relative">{renderPageSlot(spread.right, rightPageNum)}</div>
+              <div
+                className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-8"
+                style={{
+                  background:
+                    'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.06) 46%, rgba(0,0,0,0.15) 50%, rgba(0,0,0,0.06) 54%, rgba(0,0,0,0) 100%)',
+                }}
+              />
+            </>
+          )}
+
+          {/* Direct Click-to-Turn Left / Right Zones */}
+          {interactive && (
+            <>
+              <button
+                type="button"
+                onClick={() => setCurrentSpreadIdx((i) => Math.max(-1, i - 1))}
+                aria-label="Previous spread"
+                className="absolute inset-y-0 left-0 w-1/4 z-10 cursor-w-resize focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setCurrentSpreadIdx((i) => Math.min(compiledBook.spreads.length - 1, i + 1))
+                }
+                disabled={idx >= compiledBook.spreads.length - 1}
+                aria-label="Next spread"
+                className="absolute inset-y-0 right-0 w-1/4 z-10 cursor-e-resize disabled:cursor-default focus:outline-none"
+              />
+            </>
+          )}
+        </div>
       </div>
     );
   };
 
   // ============================================================================
-  // MAIN RENDER
+  // MAIN RENDER — TACTILE BOOKBINDING ATELIER
   // ============================================================================
   return (
-    <div className="min-h-screen bg-[#F7F5F0] text-[#23201D] flex flex-col">
+    <div className="min-h-screen bg-[#F5F2EC] text-[#23201D] flex flex-col">
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&display=swap');
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
@@ -2134,66 +2319,70 @@ export default function App() {
         .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
       `}</style>
 
-      {/* Minimal Scandinavian Header */}
-      <header className="sticky top-0 z-30 bg-[#F7F5F0]/90 backdrop-blur-md border-b border-[#E6E2DA]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          {/* Brand */}
+      {/* Quiet Workbench Header */}
+      <header className="sticky top-0 z-30 bg-[#F5F2EC]/90 backdrop-blur-md border-b border-[#E6E1D8]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-3">
           <button
             onClick={() => setActiveStep(1)}
-            className="flex items-center gap-2.5 text-left shrink-0"
+            className="flex items-center gap-2 text-left shrink-0"
           >
-            <div className="w-8 h-8 rounded-full bg-[#23201D] text-[#F7F5F0] flex items-center justify-center">
-              <BookOpen className="w-4 h-4" />
-            </div>
-            <span className="font-serif text-xl font-medium tracking-tight">Folio</span>
+            <span
+              className="w-7 h-7 rounded-full flex items-center justify-center transition-colors"
+              style={{ backgroundColor: activeBinding.coverBg, color: activeBinding.coverText }}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+            </span>
+            <span className="font-serif text-lg font-medium tracking-tight">Folio</span>
           </button>
 
-          {/* Clean 3-Step Flow */}
-          <nav className="flex items-center gap-1 bg-[#EDEAE3] p-1 rounded-full">
+          {/* Stitched Bookbinding Progression */}
+          <nav className="flex items-center gap-1 sm:gap-2">
             {[
-              { id: 1, label: '1. Story' },
-              { id: 2, label: '2. Photos', count: photos.length || null },
-              { id: 3, label: '3. Book', count: compiledBook.spreads.length || null },
-            ].map((step) => {
+              { id: 1, label: 'Cover' },
+              { id: 2, label: 'Prints', count: photos.length || null },
+              { id: 3, label: 'Book', count: compiledBook.spreads.length || null },
+            ].map((step, i) => {
               const active = activeStep === step.id;
+              const completed = activeStep > step.id;
               return (
-                <button
-                  key={step.id}
-                  onClick={() => setActiveStep(step.id)}
-                  className={`flex items-center gap-1.5 px-3.5 sm:px-5 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-all ${
-                    active
-                      ? 'bg-white text-[#23201D] shadow-xs'
-                      : 'text-[#6E6A63] hover:text-[#23201D]'
-                  }`}
-                >
-                  <span>{step.label}</span>
-                  {step.count ? (
-                    <span className="text-[11px] font-normal text-[#8A847C]">({step.count})</span>
-                  ) : null}
-                </button>
+                <React.Fragment key={step.id}>
+                  {i > 0 && (
+                    <span
+                      className={`hidden sm:block w-6 border-t border-dashed transition-colors ${
+                        completed || active ? 'border-[#B86B4B]' : 'border-[#D6D0C5]'
+                      }`}
+                    />
+                  )}
+                  <button
+                    onClick={() => setActiveStep(step.id)}
+                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-all ${
+                      active
+                        ? 'bg-[#23201D] text-[#FAF8F4]'
+                        : 'text-[#7A746B] hover:text-[#23201D] hover:bg-[#EAE5DC]/70'
+                    }`}
+                  >
+                    <span>{step.label}</span>
+                    {step.count ? (
+                      <span className={`text-[11px] ${active ? 'opacity-70' : 'text-[#9E978D]'}`}>
+                        {step.count}
+                      </span>
+                    ) : null}
+                  </button>
+                </React.Fragment>
               );
             })}
           </nav>
 
-          {/* Subtle Advanced Studio Button */}
+          {/* Unobtrusive Studio Icon */}
           <button
             onClick={() => setStudioOpen(true)}
-            className="relative flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/80 hover:bg-white border border-[#E6E2DA] text-xs font-medium text-[#57534E] transition-colors shrink-0"
-            title="Studio & Advanced Options"
+            className="relative w-9 h-9 rounded-full bg-white/75 hover:bg-white border border-[#E6E1D8] flex items-center justify-center text-[#57534E] transition-colors shrink-0"
+            aria-label="Studio settings"
+            title="Studio"
           >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                engineMode === 'decisions'
-                  ? 'bg-[#4A6B5D]'
-                  : engineMode === 'gemini_vision'
-                  ? 'bg-[#B86B4B]'
-                  : 'bg-[#A8A29E]'
-              }`}
-            />
-            <span className="hidden sm:inline">{engineShortLabel}</span>
-            <Sliders className="w-3.5 h-3.5" />
+            <Sliders className="w-4 h-4" />
             {debugLogs.length > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white text-[9px] flex items-center justify-center font-semibold">
+              <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-600 text-white text-[9px] flex items-center justify-center font-semibold">
                 {debugLogs.length}
               </span>
             )}
@@ -2201,138 +2390,126 @@ export default function App() {
         </div>
       </header>
 
-      {/* Calm Toast */}
+      {/* Subtle Toast */}
       {toast && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-[#23201D] text-[#FAF9F6] px-4 py-2.5 rounded-full shadow-lg text-xs sm:text-sm flex items-center gap-2">
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-[#23201D] text-[#FAF9F6] px-4 py-2 rounded-full shadow-lg text-xs flex items-center gap-2">
           {toast.type === 'error' ? (
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           ) : (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           )}
           <span>{toast.message}</span>
         </div>
       )}
 
-      {/* Main Content Container */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
+      {/* Main Workbench */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 flex flex-col justify-center">
         {/* ==================================================================
-            STEP 1: STORY (CLEAN, WARM, INVITING)
+            STAGE 1: COVER — BINDING, TITLE & CHAPTERS
            ================================================================== */}
         {activeStep === 1 && (
-          <div className="max-w-3xl mx-auto space-y-8">
-            <div className="text-center space-y-2">
-              <h2 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight">
-                What story are we telling?
-              </h2>
-              <p className="text-sm sm:text-base text-[#6E6A63] max-w-xl mx-auto">
-                Choose a starting theme or describe your memories in your own words. Folio will organize your book into balanced chapters.
-              </p>
-            </div>
+          <div className="max-w-5xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            {/* Left: Living Hardcover Book + Cloth Swatches */}
+            <div className="lg:col-span-6 flex flex-col items-center space-y-6">
+              {renderFrontCover({ editable: true })}
 
-            {/* Clean Preset Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {Object.values(LAYER_2_PRESETS).map((preset) => {
-                const active = activePresetId === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    onClick={() => handleSelectPreset(preset.id)}
-                    className={`text-left p-5 rounded-2xl border transition-all ${
-                      active
-                        ? 'bg-white border-[#B86B4B] shadow-sm ring-1 ring-[#B86B4B]/20'
-                        : 'bg-white/70 border-[#E6E2DA] hover:bg-white'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-serif text-lg font-medium">{preset.name}</span>
-                      {active && (
-                        <span className="w-5 h-5 rounded-full bg-[#B86B4B] text-white flex items-center justify-center">
-                          <Check className="w-3 h-3" />
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs sm:text-sm text-[#6E6A63] mt-1.5 leading-relaxed">
-                      {preset.description}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Custom Story Box */}
-            <div className="bg-white rounded-3xl border border-[#E6E2DA] p-6 sm:p-7 space-y-4 shadow-xs">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-sm font-medium text-[#23201D]">
-                  Or describe your own book
-                </label>
-                <span className="text-xs text-[#8A847C]">e.g. Summer in Tuscany, Baby&apos;s First Year</span>
+              {/* Tactile Linen Swatch Dots */}
+              <div className="flex items-center gap-3">
+                {BOOK_BINDINGS.map((b) => {
+                  const selected = b.id === bookBindingId;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => setBookBindingId(b.id)}
+                      aria-label={b.name}
+                      title={b.name}
+                      className={`w-7 h-7 rounded-full transition-all flex items-center justify-center ${
+                        selected
+                          ? 'ring-2 ring-offset-2 ring-offset-[#F5F2EC] ring-[#23201D] scale-110'
+                          : 'opacity-80 hover:opacity-100 hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: b.coverBg, border: '1px solid rgba(0,0,0,0.12)' }}
+                    />
+                  );
+                })}
               </div>
-              <textarea
-                rows={3}
-                value={storyPrompt}
-                onChange={(e) => setStoryPrompt(e.target.value)}
-                placeholder="Describe the mood, places, and moments you want this book to capture..."
-                className="w-full rounded-2xl border border-[#E6E2DA] bg-[#FAF9F6] p-4 text-sm leading-relaxed focus:outline-none focus:border-[#B86B4B]"
-              />
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+            </div>
+
+            {/* Right: Theme Pills, Custom Story Line & Printed Flyleaf */}
+            <div className="lg:col-span-6 space-y-6 max-w-md w-full mx-auto lg:mx-0">
+              {/* Preset Theme Switcher */}
+              <div className="grid grid-cols-2 gap-3">
+                {Object.values(LAYER_2_PRESETS).map((preset) => {
+                  const active = activePresetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      onClick={() => handleSelectPreset(preset.id)}
+                      className={`px-4 py-3.5 rounded-2xl border text-left transition-all flex items-center justify-between gap-2 ${
+                        active
+                          ? 'bg-white border-[#23201D] shadow-xs'
+                          : 'bg-white/60 border-[#E5E0D6] hover:bg-white'
+                      }`}
+                    >
+                      <span className="font-serif text-base font-medium truncate">
+                        {preset.id === 'everyday' ? 'Everyday Week' : preset.name}
+                      </span>
+                      {active && <Check className="w-4 h-4 text-[#B86B4B] shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Minimal Custom Story Input */}
+              <div className="relative bg-white rounded-2xl border border-[#E5E0D6] focus-within:border-[#B86B4B] transition-colors p-1.5 flex items-center gap-2">
+                <input
+                  type="text"
+                  value={storyPrompt}
+                  onChange={(e) => setStoryPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && storyPrompt.trim()) {
+                      handleGenerateLayer2();
+                    }
+                  }}
+                  placeholder="Or describe your story..."
+                  className="flex-1 min-w-0 bg-transparent px-3 py-2 text-sm focus:outline-none placeholder:text-[#A49D93]"
+                />
                 <button
                   onClick={handleGenerateLayer2}
-                  disabled={isGeneratingSchema}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#23201D] hover:bg-[#3A3530] disabled:opacity-50 text-white text-sm font-medium transition-colors"
+                  disabled={isGeneratingSchema || !storyPrompt.trim()}
+                  className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#23201D] hover:bg-[#3A3530] disabled:opacity-30 text-white text-xs font-medium transition-colors"
                 >
                   {isGeneratingSchema ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Crafting chapters...</span>
-                    </>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <>
-                      <Sparkles className="w-4 h-4" />
-                      <span>Create Custom Chapters</span>
-                    </>
+                    <Sparkles className="w-3.5 h-3.5" />
                   )}
-                </button>
-
-                <button
-                  onClick={() => {
-                    setStudioTab('schema');
-                    setStudioOpen(true);
-                  }}
-                  className="text-xs text-[#6E6A63] hover:text-[#23201D] underline underline-offset-4 self-center sm:self-auto"
-                >
-                  Inspect AI questions &amp; rules
+                  <span>Shape</span>
                 </button>
               </div>
-            </div>
 
-            {/* Calm Preview of Story Chapters */}
-            <div className="bg-white/70 rounded-3xl border border-[#E6E2DA] p-6 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs uppercase tracking-[0.14em] text-[#8A847C] font-medium">
-                  Chapters in “{storyTitle}”
-                </span>
-                <span className="text-xs text-[#8A847C]">{storyChaptersList.length} chapters</span>
-              </div>
-              <div className="flex flex-wrap gap-2">
+              {/* Printed Flyleaf — Chapter List */}
+              <div className="bg-[#FCFBF8] rounded-2xl border border-[#E5E0D6] px-6 py-5 space-y-2.5">
                 {storyChaptersList.map((ch, idx) => (
                   <div
                     key={ch.key}
-                    className="px-3.5 py-1.5 rounded-full bg-white border border-[#E6E2DA] text-xs font-medium text-[#23201D] flex items-center gap-2"
-                    title={ch.desc}
+                    className="flex items-baseline justify-between py-1 border-b border-dashed border-[#ECE7DD] last:border-b-0 text-sm"
                   >
-                    <span className="text-[10px] text-[#B86B4B] font-mono">{idx + 1}</span>
-                    <span className="capitalize">{ch.label}</span>
+                    <span className="font-serif capitalize text-[#2C2824]">{ch.label}</span>
+                    <span className="font-mono text-[11px] text-[#A49D93]">
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
                   </div>
                 ))}
               </div>
-            </div>
 
-            <div className="flex justify-center pt-2">
+              {/* Primary Next Action */}
               <button
                 onClick={() => setActiveStep(2)}
-                className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-[#B86B4B] hover:bg-[#A25B3E] text-white text-sm font-medium shadow-sm transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#B86B4B] hover:bg-[#A25B3E] text-white text-sm font-medium shadow-xs transition-colors"
               >
-                <span>Continue to Photos</span>
+                <span>Gather Prints</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
@@ -2340,139 +2517,147 @@ export default function App() {
         )}
 
         {/* ==================================================================
-            STEP 2: PHOTOS (CALM, TOUCH-FRIENDLY, 600+ PHOTO READY)
+            STAGE 2: PRINTS — LIGHT TABLE & BINDING
            ================================================================== */}
         {activeStep === 2 && (
-          <div className="space-y-7">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div>
-                <h2 className="font-serif text-3xl font-normal tracking-tight">Add your photos</h2>
-                <p className="text-sm text-[#6E6A63] mt-1">
-                  Select photos from your iPad or laptop. Folio resizes them locally and organizes them into your {storyChaptersList.length} story chapters.
-                </p>
+          <div className="w-full space-y-6">
+            {/* Compact Light-Table Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              {/* Mini Book Identity Badge */}
+              <div className="flex items-center gap-3">
+                <div
+                  className="w-8 h-10 rounded-r-[3px] rounded-l-[1.5px] shadow-xs flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: activeBinding.coverBg }}
+                >
+                  <div className="w-3 h-px opacity-50" style={{ backgroundColor: activeBinding.coverText }} />
+                </div>
+                <div>
+                  <div className="font-serif text-xl leading-tight">{storyTitle || 'Untitled'}</div>
+                  <div className="text-xs text-[#8A847C]">
+                    {photos.length} {photos.length === 1 ? 'print' : 'prints'}
+                  </div>
+                </div>
               </div>
+
+              {/* Action Buttons */}
               <div className="flex items-center gap-2.5 flex-wrap">
-                {photos.length === 0 && (
+                {photos.length > 0 && (
                   <button
-                    onClick={handleLoadSamples}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white border border-[#E6E2DA] hover:border-[#B86B4B] text-sm font-medium transition-colors"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white border border-[#E5E0D6] hover:border-[#23201D] text-xs sm:text-sm font-medium transition-colors"
                   >
-                    <ImageIcon className="w-4 h-4 text-[#B86B4B]" />
-                    <span>Try 16 Samples</span>
+                    <Plus className="w-4 h-4" />
+                    <span>Add</span>
                   </button>
                 )}
+
+                {photos.length > 0 && (
+                  <button
+                    onClick={() => {
+                      setPhotos([]);
+                      setVisiblePhotoCount(36);
+                    }}
+                    aria-label="Clear prints"
+                    title="Clear"
+                    className="w-10 h-10 rounded-full bg-white border border-[#E5E0D6] hover:border-red-300 hover:text-red-600 flex items-center justify-center text-[#7A746B] transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+
                 <button
                   onClick={handleRunClassification}
                   disabled={isClassifying || photos.length === 0}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#B86B4B] hover:bg-[#A25B3E] disabled:opacity-40 text-white text-sm font-medium transition-colors shadow-xs"
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#B86B4B] hover:bg-[#A25B3E] disabled:opacity-35 text-white text-sm font-medium transition-colors shadow-xs"
                 >
                   {isClassifying ? (
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin" />
                       <span>
-                        Analyzing {classifyProgress.done} / {classifyProgress.total}
+                        {classifyProgress.done} / {classifyProgress.total}
                       </span>
                     </>
                   ) : (
                     <>
-                      <Sparkles className="w-4 h-4" />
-                      <span>Analyze {photos.length || ''} Photos</span>
+                      <BookOpen className="w-4 h-4" />
+                      <span>Bind Book</span>
                     </>
                   )}
                 </button>
-                {compiledBook.spreads.length > 0 && (
+
+                {compiledBook.spreads.length > 0 && !isClassifying && (
                   <button
-                    onClick={() => setActiveStep(3)}
-                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#23201D] hover:bg-[#3A3530] text-white text-sm font-medium"
+                    onClick={() => {
+                      setCurrentSpreadIdx(-1);
+                      setActiveStep(3);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#23201D] hover:bg-[#3A3530] text-white text-sm font-medium transition-colors"
                   >
-                    <span>Open Book</span>
+                    <span>Open</span>
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Airy Upload Dropzone */}
-            <div
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                handleFileUpload(e.dataTransfer.files);
-              }}
-              onClick={() => fileInputRef.current?.click()}
-              className="cursor-pointer bg-white border border-dashed border-[#D4CFC5] hover:border-[#B86B4B] rounded-3xl p-10 text-center transition-colors"
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
-                onChange={(e) => handleFileUpload(e.target.files)}
-              />
-              <div className="w-12 h-12 rounded-full bg-[#F7F5F0] mx-auto flex items-center justify-center mb-3">
-                <Upload className="w-5 h-5 text-[#B86B4B]" />
-              </div>
-              <p className="text-base font-medium text-[#23201D]">
-                Tap to choose photos, or drop a folder here
-              </p>
-              <p className="text-xs text-[#8A847C] mt-1.5">
-                Handles hundreds of photos smoothly • Resized privately in your browser
-              </p>
-            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => handleFileUpload(e.target.files)}
+            />
 
-            {/* Smooth Progress Bar */}
+            {/* Binding Thread Progress Line */}
             {isClassifying && (
-              <div className="bg-white rounded-2xl border border-[#E6E2DA] p-4 space-y-2">
-                <div className="flex items-center justify-between text-xs font-medium text-[#57534E]">
-                  <span>Reading lighting, framing, and story chapters...</span>
-                  <span className="font-mono">
-                    {Math.round((classifyProgress.done / Math.max(1, classifyProgress.total)) * 100)}%
-                  </span>
-                </div>
-                <div className="w-full h-1.5 bg-[#EDEAE3] rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[#B86B4B] transition-all duration-300"
-                    style={{
-                      width: `${classifyProgress.total ? (classifyProgress.done / classifyProgress.total) * 100 : 0}%`,
-                    }}
-                  />
-                </div>
+              <div className="w-full h-1 bg-[#E5E0D6] rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#B86B4B] transition-all duration-300"
+                  style={{
+                    width: `${classifyProgress.total ? (classifyProgress.done / classifyProgress.total) * 100 : 0}%`,
+                  }}
+                />
               </div>
             )}
 
-            {/* Paginated Photo Gallery (keeps 600+ photos fast on iPad mini) */}
-            {photos.length > 0 && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between text-xs text-[#6E6A63]">
-                  <span>
-                    Showing {Math.min(visiblePhotoCount, photos.length)} of {photos.length} photos
-                    {compiledBook.stats.kept > 0
-                      ? ` • ${compiledBook.stats.kept} ready, ${compiledBook.stats.culled} softly hidden`
-                      : ''}
-                  </span>
-                  <div className="flex items-center gap-4">
-                    <button
-                      onClick={handleLoadSamples}
-                      className="hover:text-[#23201D]"
-                    >
-                      Replace with samples
-                    </button>
-                    <button
-                      onClick={() => {
-                        setPhotos([]);
-                        setVisiblePhotoCount(36);
-                      }}
-                      className="hover:text-red-600"
-                    >
-                      Clear all
-                    </button>
+            {/* Empty Print Tray OR Physical Matte Print Table */}
+            {photos.length === 0 ? (
+              <div className="max-w-xl mx-auto w-full py-6 space-y-5 text-center">
+                <div
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    handleFileUpload(e.dataTransfer.files);
+                  }}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="cursor-pointer bg-[#FCFBF8] border border-dashed border-[#CEC7BA] hover:border-[#B86B4B] rounded-3xl py-16 px-8 transition-colors group"
+                >
+                  <div className="w-14 h-14 rounded-full bg-[#F5F2EC] group-hover:bg-[#B86B4B]/10 mx-auto flex items-center justify-center mb-4 transition-colors">
+                    <Upload className="w-5 h-5 text-[#B86B4B]" />
                   </div>
+                  <p className="font-serif text-xl text-[#23201D]">Drop photos here</p>
                 </div>
 
-                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3">
+                <button
+                  onClick={handleLoadSamples}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/80 hover:bg-white border border-[#E5E0D6] text-xs font-medium text-[#6E6A63] hover:text-[#23201D] transition-colors"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-[#B86B4B]" />
+                  <span>Use sample prints</span>
+                </button>
+              </div>
+            ) : (
+              <div
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  handleFileUpload(e.dataTransfer.files);
+                }}
+                className="space-y-5"
+              >
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3.5">
                   {photos.slice(0, visiblePhotoCount).map((photo) => {
-                    const chapter = photo.answers ? getChoiceValue(photo.answers.story_chapter) : null;
                     const isCulled =
                       photo.answers &&
                       (getNoulYesProb(photo.answers.is_unintentionally_blurry) >= bookConfig.cullThreshold ||
@@ -2482,13 +2667,13 @@ export default function App() {
                       <div
                         key={photo.id}
                         onClick={() => setInspectedPhotoId(photo.id)}
-                        className={`cursor-pointer group bg-white rounded-xl border overflow-hidden transition-all ${
+                        className={`cursor-pointer bg-white p-1.5 pb-2.5 rounded-[4px] border shadow-xs transition-all hover:-translate-y-0.5 ${
                           isCulled
-                            ? 'border-amber-200 opacity-60'
-                            : 'border-[#E6E2DA] hover:border-[#B86B4B]'
+                            ? 'border-[#E6E1D8] opacity-45'
+                            : 'border-[#E6E1D8] hover:border-[#B86B4B]'
                         }`}
                       >
-                        <div className="relative aspect-square bg-[#EFECE5] overflow-hidden">
+                        <div className="relative aspect-square bg-[#EFECE5] overflow-hidden rounded-[2px]">
                           <img
                             src={photo.dataUrl}
                             alt={photo.name}
@@ -2496,7 +2681,7 @@ export default function App() {
                             className="w-full h-full object-cover"
                           />
                           {photo.status === 'processing' && (
-                            <div className="absolute inset-0 bg-white/50 flex items-center justify-center">
+                            <div className="absolute inset-0 bg-white/60 flex items-center justify-center">
                               <RefreshCw className="w-4 h-4 animate-spin text-[#23201D]" />
                             </div>
                           )}
@@ -2507,23 +2692,18 @@ export default function App() {
                             <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#4A6B5D] ring-2 ring-white" />
                           )}
                         </div>
-                        {chapter && (
-                          <div className="px-2 py-1.5 text-[10px] text-[#6E6A63] truncate capitalize">
-                            {isCulled ? 'Culled' : chapter.replace(/_/g, ' ')}
-                          </div>
-                        )}
                       </div>
                     );
                   })}
                 </div>
 
                 {visiblePhotoCount < photos.length && (
-                  <div className="flex justify-center pt-2">
+                  <div className="flex justify-center pt-1">
                     <button
                       onClick={() => setVisiblePhotoCount((c) => c + 48)}
-                      className="px-5 py-2 rounded-full bg-white border border-[#E6E2DA] hover:border-[#B86B4B] text-xs font-medium text-[#23201D]"
+                      className="px-5 py-2 rounded-full bg-white border border-[#E5E0D6] hover:border-[#23201D] text-xs font-medium text-[#23201D] transition-colors"
                     >
-                      Show more photos ({photos.length - visiblePhotoCount} remaining)
+                      +{photos.length - visiblePhotoCount} more
                     </button>
                   </div>
                 )}
@@ -2533,359 +2713,356 @@ export default function App() {
         )}
 
         {/* ==================================================================
-            STEP 3: BOOK (UNIFIED LIVE CONTROLS + INTERACTIVE PREVIEW)
+            STAGE 3: BOOK — HOLDING & TURNING THE FINISHED BOOK
            ================================================================== */}
         {activeStep === 3 && (
-          <div className="space-y-6">
-            {/* Clean Top Bar: Title + Actions */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h2 className="font-serif text-3xl font-normal tracking-tight">{storyTitle}</h2>
-                <p className="text-xs sm:text-sm text-[#6E6A63] mt-0.5">
-                  {compiledBook.spreads.length} spreads ({compiledBook.spreads.length * 2} pages) •{' '}
-                  {compiledBook.stats.placed} photos placed across {compiledBook.chapterSummary.length} chapters
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 flex-wrap">
-                {/* Spread / Flatplan Toggle */}
-                <div className="flex items-center bg-[#EDEAE3] p-1 rounded-full">
-                  <button
-                    onClick={() => setViewMode('spread')}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all ${
-                      viewMode === 'spread' ? 'bg-white text-[#23201D] shadow-xs' : 'text-[#6E6A63]'
-                    }`}
-                  >
-                    Book
-                  </button>
-                  <button
-                    onClick={() => setViewMode('flatplan')}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all ${
-                      viewMode === 'flatplan' ? 'bg-white text-[#23201D] shadow-xs' : 'text-[#6E6A63]'
-                    }`}
-                  >
-                    Overview
-                  </button>
-                </div>
-
-                {/* Full Screen Button */}
-                {compiledBook.spreads.length > 0 && (
-                  <button
-                    onClick={enterFullScreen}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#23201D] hover:bg-[#3A3530] text-white text-xs font-medium transition-colors"
-                  >
-                    <Maximize2 className="w-3.5 h-3.5" />
-                    <span>Full Screen</span>
-                  </button>
-                )}
-
+          <div className="w-full space-y-6">
+            {compiledBook.spreads.length === 0 ? (
+              <div className="max-w-md mx-auto py-10 text-center space-y-6">
+                {renderFrontCover({ editable: false })}
                 <button
-                  onClick={handleExportJSON}
-                  disabled={compiledBook.spreads.length === 0}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-[#E6E2DA] hover:border-[#B86B4B] disabled:opacity-40 text-xs font-medium"
-                  title="Export book layout JSON"
+                  onClick={() => setActiveStep(2)}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#B86B4B] hover:bg-[#A25B3E] text-white text-sm font-medium shadow-xs transition-colors"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Export</span>
+                  <span>Add Prints</span>
+                  <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
-            </div>
-
-            {/* Minimal Scandinavian Book Controls Card (Recalculates Live) */}
-            <div className="bg-white rounded-3xl border border-[#E6E2DA] p-4 sm:p-5 space-y-4">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                {/* Spread Count Stepper + Direct Input + Presets (4–80 spreads) */}
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="text-xs font-medium uppercase tracking-wider text-[#8A847C]">
-                    Spreads
-                  </span>
-                  <div className="inline-flex items-center rounded-full border border-[#E6E2DA] bg-[#FAF9F6] p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => updateTargetSpreads(bookConfig.targetSpreads - 2)}
-                      className="w-8 h-8 rounded-full hover:bg-white flex items-center justify-center text-[#23201D]"
-                      aria-label="Decrease spreads"
-                    >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <input
-                      type="number"
-                      min={4}
-                      max={80}
-                      value={bookConfig.targetSpreads}
-                      onChange={(e) => updateTargetSpreads(e.target.value)}
-                      className="w-12 text-center bg-transparent text-sm font-medium focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => updateTargetSpreads(bookConfig.targetSpreads + 2)}
-                      className="w-8 h-8 rounded-full hover:bg-white flex items-center justify-center text-[#23201D]"
-                      aria-label="Increase spreads"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Quick Spread Presets */}
+            ) : (
+              <>
+                {/* Minimal Visual Edition Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-white/80 backdrop-blur-xs border border-[#E6E1D8] rounded-full px-3 sm:px-4 py-2">
+                  {/* Spread Count Stepper */}
                   <div className="flex items-center gap-1.5">
-                    {[12, 20, 30, 45, 60].map((num) => (
+                    <div className="inline-flex items-center rounded-full bg-[#F5F2EC] p-0.5">
                       <button
-                        key={num}
-                        onClick={() => updateTargetSpreads(num)}
-                        className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
-                          bookConfig.targetSpreads === num
-                            ? 'bg-[#B86B4B] text-white'
-                            : 'bg-[#F7F5F0] text-[#6E6A63] hover:text-[#23201D]'
-                        }`}
+                        type="button"
+                        onClick={() => updateTargetSpreads(bookConfig.targetSpreads - 2)}
+                        className="w-7 h-7 rounded-full hover:bg-white flex items-center justify-center text-[#23201D]"
+                        aria-label="Fewer spreads"
                       >
-                        {num}
+                        <Minus className="w-3.5 h-3.5" />
                       </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Simple Page Layout Pills */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-medium uppercase tracking-wider text-[#8A847C] mr-1">
-                    Layouts
-                  </span>
-                  {[
-                    { key: 'twoPageSpread', label: 'Panoramic' },
-                    { key: 'fullPage', label: 'Full Page' },
-                    { key: 'twoUp', label: '2-Photo' },
-                    { key: 'fourUp', label: '4-Detail' },
-                  ].map((tpl) => {
-                    const active = bookConfig.templates[tpl.key];
-                    return (
+                      <input
+                        type="number"
+                        min={4}
+                        max={80}
+                        value={bookConfig.targetSpreads}
+                        onChange={(e) => updateTargetSpreads(e.target.value)}
+                        aria-label="Number of spreads"
+                        className="w-10 text-center bg-transparent text-xs font-medium focus:outline-none"
+                      />
                       <button
-                        key={tpl.key}
-                        onClick={() =>
-                          setBookConfig((c) => ({
-                            ...c,
-                            templates: { ...c.templates, [tpl.key]: !c.templates[tpl.key] },
-                          }))
-                        }
-                        className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
-                          active
-                            ? 'bg-[#23201D] text-white border-[#23201D]'
-                            : 'bg-[#FAF9F6] text-[#8A847C] border-[#E6E2DA] hover:text-[#23201D]'
-                        }`}
+                        type="button"
+                        onClick={() => updateTargetSpreads(bookConfig.targetSpreads + 2)}
+                        className="w-7 h-7 rounded-full hover:bg-white flex items-center justify-center text-[#23201D]"
+                        aria-label="More spreads"
                       >
-                        {tpl.label}
+                        <Plus className="w-3.5 h-3.5" />
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Mandatory Story Chapter Arc Bar (Click any chapter to jump to it) */}
-              {compiledBook.chapterSummary.length > 0 && (
-                <div className="pt-3 border-t border-[#F0ECE4] space-y-2">
-                  <div className="flex items-center justify-between text-[11px] text-[#8A847C]">
-                    <span>Story Arc Balance — every chapter is represented</span>
-                    <button
-                      onClick={() => setShowArtDirectorOverlay((v) => !v)}
-                      className="hover:text-[#23201D] inline-flex items-center gap-1"
-                    >
-                      <Eye className="w-3 h-3" />
-                      <span>{showArtDirectorOverlay ? 'Hide photo notes' : 'Show photo notes'}</span>
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                    {compiledBook.chapterSummary.map((ch) => {
-                      const firstIdx = compiledBook.spreads.findIndex((s) => s.chapter === ch.key);
-                      const isCurrent =
-                        compiledBook.spreads[currentSpreadIdx]?.chapter === ch.key;
-                      return (
+                    </div>
+                    <div className="hidden md:flex items-center gap-1">
+                      {[12, 20, 30, 45, 60].map((num) => (
                         <button
-                          key={ch.key}
-                          onClick={() => {
-                            if (firstIdx >= 0) {
-                              setCurrentSpreadIdx(firstIdx);
-                              setViewMode('spread');
-                            }
-                          }}
-                          className={`shrink-0 px-3 py-1.5 rounded-xl text-left border transition-all ${
-                            isCurrent
-                              ? 'bg-[#B86B4B]/10 border-[#B86B4B] text-[#23201D]'
-                              : 'bg-[#FAF9F6] border-[#EDEAE3] text-[#6E6A63] hover:border-[#D4CFC5]'
+                          key={num}
+                          onClick={() => updateTargetSpreads(num)}
+                          className={`px-2 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                            bookConfig.targetSpreads === num
+                              ? 'bg-[#23201D] text-white'
+                              : 'text-[#8A847C] hover:text-[#23201D]'
                           }`}
                         >
-                          <div className="text-xs font-medium capitalize">{ch.label}</div>
-                          <div className="text-[10px] text-[#8A847C]">
-                            {ch.spreadsCount} spread{ch.spreadsCount === 1 ? '' : 's'} • {ch.placedPhotos}/{ch.totalPhotos}
-                          </div>
+                          {num}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Miniature Visual Page-Layout Toggles */}
+                  <div className="flex items-center gap-1.5">
+                    {[
+                      { key: 'twoPageSpread', label: 'Panoramic' },
+                      { key: 'fullPage', label: 'Full Page' },
+                      { key: 'twoUp', label: 'Diptych' },
+                      { key: 'fourUp', label: '4-Grid' },
+                    ].map((tpl) => {
+                      const active = bookConfig.templates[tpl.key];
+                      return (
+                        <button
+                          key={tpl.key}
+                          onClick={() =>
+                            setBookConfig((c) => ({
+                              ...c,
+                              templates: { ...c.templates, [tpl.key]: !c.templates[tpl.key] },
+                            }))
+                          }
+                          aria-label={tpl.label}
+                          title={tpl.label}
+                          className={`h-8 px-2.5 rounded-full border flex items-center justify-center transition-all ${
+                            active
+                              ? 'bg-[#23201D] text-[#FAF8F4] border-[#23201D]'
+                              : 'bg-transparent text-[#A49D93] border-[#E6E1D8] hover:text-[#23201D]'
+                          }`}
+                        >
+                          {renderLayoutGlyph(tpl.key)}
                         </button>
                       );
                     })}
                   </div>
-                </div>
-              )}
-            </div>
 
-            {/* Book Viewer Area */}
-            {compiledBook.spreads.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-[#E6E2DA] p-14 text-center space-y-3">
-                <BookOpen className="w-8 h-8 text-[#B5B0A8] mx-auto" />
-                <p className="font-serif text-xl text-[#23201D]">Your book is waiting for photos</p>
-                <p className="text-sm text-[#6E6A63] max-w-sm mx-auto">
-                  Add your photos in Step 2 and tap Analyze Photos to compose your book.
-                </p>
-                <button
-                  onClick={() => setActiveStep(2)}
-                  className="mt-2 px-6 py-2.5 rounded-full bg-[#B86B4B] text-white text-sm font-medium"
-                >
-                  Go to Photos
-                </button>
-              </div>
-            ) : viewMode === 'spread' ? (
-              <div className="space-y-4">
-                <div className="bg-[#E8E4DC] p-3 sm:p-6 md:p-8 rounded-3xl">
-                  <div className="mx-auto max-w-5xl">
-                    {renderSpreadCanvas(compiledBook.spreads[currentSpreadIdx], currentSpreadIdx)}
-                  </div>
-
-                  {/* Clean Bottom Spread Navigation */}
-                  <div className="mt-5 flex items-center justify-between max-w-5xl mx-auto">
-                    <button
-                      onClick={() => setCurrentSpreadIdx((i) => Math.max(0, i - 1))}
-                      disabled={currentSpreadIdx === 0}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/90 hover:bg-white disabled:opacity-35 text-xs sm:text-sm font-medium shadow-xs transition-colors"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                      <span>Previous</span>
-                    </button>
-
-                    <div className="text-xs sm:text-sm text-[#57534E] font-medium">
-                      Spread {currentSpreadIdx + 1} of {compiledBook.spreads.length}
-                      <span className="hidden sm:inline text-[#8A847C] font-normal capitalize">
-                        {' '}
-                        • {compiledBook.spreads[currentSpreadIdx]?.chapter.replace(/_/g, ' ')}
-                      </span>
+                  {/* View Mode, Full Screen & Export Icons */}
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex items-center bg-[#F5F2EC] p-0.5 rounded-full">
+                      <button
+                        onClick={() => setViewMode('spread')}
+                        aria-label="Open book view"
+                        title="Book"
+                        className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
+                          viewMode === 'spread' ? 'bg-white text-[#23201D] shadow-xs' : 'text-[#8A847C]'
+                        }`}
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => setViewMode('flatplan')}
+                        aria-label="Overview grid"
+                        title="Overview"
+                        className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
+                          viewMode === 'flatplan' ? 'bg-white text-[#23201D] shadow-xs' : 'text-[#8A847C]'
+                        }`}
+                      >
+                        <Grid className="w-3.5 h-3.5" />
+                      </button>
                     </div>
 
                     <button
-                      onClick={() =>
-                        setCurrentSpreadIdx((i) => Math.min(compiledBook.spreads.length - 1, i + 1))
-                      }
-                      disabled={currentSpreadIdx >= compiledBook.spreads.length - 1}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/90 hover:bg-white disabled:opacity-35 text-xs sm:text-sm font-medium shadow-xs transition-colors"
+                      onClick={enterFullScreen}
+                      aria-label="Full screen"
+                      title="Full screen"
+                      className="w-8 h-8 rounded-full bg-[#23201D] hover:bg-[#3A3530] text-white flex items-center justify-center transition-colors"
                     >
-                      <span>Next</span>
-                      <ChevronRight className="w-4 h-4" />
+                      <Maximize2 className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      onClick={handleExportJSON}
+                      aria-label="Export"
+                      title="Export"
+                      className="w-8 h-8 rounded-full bg-white border border-[#E6E1D8] hover:border-[#23201D] text-[#57534E] flex items-center justify-center transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
-              </div>
-            ) : (
-              /* FLATPLAN OVERVIEW GRID */
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {compiledBook.spreads.map((sp, idx) => (
-                  <div
-                    key={idx}
-                    onClick={() => {
-                      setCurrentSpreadIdx(idx);
-                      setViewMode('spread');
-                    }}
-                    className="cursor-pointer group bg-white rounded-2xl border border-[#E6E2DA] hover:border-[#B86B4B] p-3 transition-all"
-                  >
-                    <div className="aspect-[16/10] bg-[#FAF8F4] rounded-lg overflow-hidden border border-[#ECE8E0] flex">
-                      {sp.type === 'twoPageSpread' && sp.photos[0] ? (
-                        <img
-                          src={sp.photos[0].dataUrl}
-                          alt=""
-                          className="w-full h-full object-cover"
-                          style={{ objectPosition: sp.photos[0].meta.objectPosition || '50% 50%' }}
-                        />
-                      ) : (
-                        <>
-                          <div className="w-1/2 h-full p-1.5 border-r border-[#ECE8E0]">
-                            {sp.left?.photos[0] && (
-                              <img
-                                src={sp.left.photos[0].dataUrl}
-                                alt=""
-                                className="w-full h-full object-cover rounded-[2px]"
-                                style={{ objectPosition: sp.left.photos[0].meta.objectPosition || '50% 50%' }}
-                              />
-                            )}
-                          </div>
-                          <div className="w-1/2 h-full p-1.5">
-                            {sp.right?.photos[0] && (
-                              <img
-                                src={sp.right.photos[0].dataUrl}
-                                alt=""
-                                className="w-full h-full object-cover rounded-[2px]"
-                                style={{ objectPosition: sp.right.photos[0].meta.objectPosition || '50% 50%' }}
-                              />
-                            )}
-                          </div>
-                        </>
-                      )}
+
+                {/* Living Book Stage */}
+                {viewMode === 'spread' ? (
+                  <div className="space-y-5">
+                    <div className="relative bg-[#EAE5DC] px-3 sm:px-8 md:px-14 py-8 sm:py-10 rounded-3xl flex items-center justify-center min-h-[420px] sm:min-h-[520px]">
+                      {/* Left Turn Button */}
+                      <button
+                        onClick={() => setCurrentSpreadIdx((i) => Math.max(-1, i - 1))}
+                        disabled={currentSpreadIdx <= -1}
+                        aria-label="Previous"
+                        className="hidden sm:flex absolute left-3 md:left-4 z-20 w-10 h-10 rounded-full bg-white/85 hover:bg-white disabled:opacity-20 items-center justify-center shadow-xs transition-all"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+
+                      {/* Cover OR Open Spread */}
+                      <div className="w-full max-w-5xl mx-auto">
+                        {currentSpreadIdx === -1
+                          ? renderFrontCover({
+                              editable: false,
+                              onOpen: () => setCurrentSpreadIdx(0),
+                            })
+                          : renderSpreadCanvas(compiledBook.spreads[currentSpreadIdx], currentSpreadIdx)}
+                      </div>
+
+                      {/* Right Turn Button */}
+                      <button
+                        onClick={() =>
+                          setCurrentSpreadIdx((i) =>
+                            Math.min(compiledBook.spreads.length - 1, i + 1)
+                          )
+                        }
+                        disabled={currentSpreadIdx >= compiledBook.spreads.length - 1}
+                        aria-label="Next"
+                        className="hidden sm:flex absolute right-3 md:right-4 z-20 w-10 h-10 rounded-full bg-white/85 hover:bg-white disabled:opacity-20 items-center justify-center shadow-xs transition-all"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
                     </div>
-                    <div className="mt-2.5 flex items-center justify-between px-0.5">
-                      <span className="text-xs font-medium capitalize text-[#23201D]">
-                        {sp.chapter.replace(/_/g, ' ')}
-                      </span>
-                      <span className="text-[11px] text-[#8A847C]">
-                        pp. {idx * 2 + 1}–{idx * 2 + 2}
-                      </span>
+
+                    {/* Chapter Bookmark Ribbons & Quiet Page Folio */}
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-1">
+                      <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5">
+                        <button
+                          onClick={() => setCurrentSpreadIdx(-1)}
+                          className={`shrink-0 px-3 py-1 rounded-full text-xs transition-colors ${
+                            currentSpreadIdx === -1
+                              ? 'bg-[#23201D] text-white'
+                              : 'text-[#7A746B] hover:text-[#23201D] hover:bg-[#EAE5DC]'
+                          }`}
+                        >
+                          Cover
+                        </button>
+                        {compiledBook.chapterSummary.map((ch) => {
+                          const firstIdx = compiledBook.spreads.findIndex((s) => s.chapter === ch.key);
+                          const isCurrent =
+                            currentSpreadIdx >= 0 &&
+                            compiledBook.spreads[currentSpreadIdx]?.chapter === ch.key;
+                          return (
+                            <button
+                              key={ch.key}
+                              onClick={() => {
+                                if (firstIdx >= 0) {
+                                  setCurrentSpreadIdx(firstIdx);
+                                }
+                              }}
+                              className={`shrink-0 px-3 py-1 rounded-full text-xs capitalize transition-colors ${
+                                isCurrent
+                                  ? 'bg-[#B86B4B] text-white'
+                                  : 'text-[#7A746B] hover:text-[#23201D] hover:bg-[#EAE5DC]'
+                              }`}
+                            >
+                              {ch.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex items-center gap-3 shrink-0 text-xs text-[#7A746B] font-mono">
+                        <button
+                          onClick={() => setCurrentSpreadIdx((i) => Math.max(-1, i - 1))}
+                          disabled={currentSpreadIdx <= -1}
+                          className="sm:hidden p-1.5 rounded-full bg-white border border-[#E6E1D8] disabled:opacity-30"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <span>
+                          {currentSpreadIdx === -1
+                            ? 'Cover'
+                            : `${currentSpreadIdx + 1} / ${compiledBook.spreads.length}`}
+                        </span>
+                        <button
+                          onClick={() =>
+                            setCurrentSpreadIdx((i) =>
+                              Math.min(compiledBook.spreads.length - 1, i + 1)
+                            )
+                          }
+                          disabled={currentSpreadIdx >= compiledBook.spreads.length - 1}
+                          className="sm:hidden p-1.5 rounded-full bg-white border border-[#E6E1D8] disabled:opacity-30"
+                        >
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
+                ) : (
+                  /* FLATPLAN OVERVIEW GRID */
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {compiledBook.spreads.map((sp, idx) => (
+                      <div
+                        key={idx}
+                        onClick={() => {
+                          setCurrentSpreadIdx(idx);
+                          setViewMode('spread');
+                        }}
+                        className="cursor-pointer group bg-white rounded-2xl border border-[#E6E1D8] hover:border-[#B86B4B] p-3 transition-all"
+                      >
+                        <div
+                          className="p-1 rounded-[5px]"
+                          style={{ backgroundColor: activeBinding.coverBg }}
+                        >
+                          <div className="aspect-[16/10] bg-[#FAF8F4] rounded-[2px] overflow-hidden flex">
+                            {sp.type === 'twoPageSpread' && sp.photos[0] ? (
+                              <img
+                                src={sp.photos[0].dataUrl}
+                                alt=""
+                                className="w-full h-full object-cover"
+                                style={{ objectPosition: sp.photos[0].meta.objectPosition || '50% 50%' }}
+                              />
+                            ) : (
+                              <>
+                                <div className="w-1/2 h-full p-1 border-r border-[#ECE8E0]">
+                                  {sp.left?.photos[0] && (
+                                    <img
+                                      src={sp.left.photos[0].dataUrl}
+                                      alt=""
+                                      className="w-full h-full object-cover rounded-[1px]"
+                                      style={{ objectPosition: sp.left.photos[0].meta.objectPosition || '50% 50%' }}
+                                    />
+                                  )}
+                                </div>
+                                <div className="w-1/2 h-full p-1">
+                                  {sp.right?.photos[0] && (
+                                    <img
+                                      src={sp.right.photos[0].dataUrl}
+                                      alt=""
+                                      className="w-full h-full object-cover rounded-[1px]"
+                                      style={{ objectPosition: sp.right.photos[0].meta.objectPosition || '50% 50%' }}
+                                    />
+                                  )}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <div className="mt-2.5 flex items-center justify-between px-0.5">
+                          <span className="text-xs font-serif capitalize text-[#23201D]">
+                            {sp.chapter.replace(/_/g, ' ')}
+                          </span>
+                          <span className="text-[11px] font-mono text-[#9E978D]">
+                            {idx * 2 + 1}–{idx * 2 + 2}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
       </main>
 
       {/* ====================================================================
-          FULL-SCREEN PHOTO BOOK READER (LAPTOP & IPAD MINI SWIPEABLE)
+          FULL-SCREEN GALLERY BOOK READER
          ==================================================================== */}
       {isFullScreen && compiledBook.spreads.length > 0 && (
-        <div className="fixed inset-0 z-50 bg-[#191715] text-[#FAF9F6] flex flex-col justify-between p-4 sm:p-8 select-none">
-          {/* Top Subtle Bar */}
+        <div className="fixed inset-0 z-50 bg-[#181614] text-[#FAF9F6] flex flex-col justify-between p-4 sm:p-8 select-none">
           <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="font-serif text-base sm:text-lg truncate">{storyTitle}</div>
-              <div className="text-[11px] text-[#A8A29E] capitalize">
-                Spread {currentSpreadIdx + 1} of {compiledBook.spreads.length} •{' '}
-                {compiledBook.spreads[currentSpreadIdx]?.chapter.replace(/_/g, ' ')}
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={() => setShowArtDirectorOverlay((v) => !v)}
-                className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${
-                  showArtDirectorOverlay
-                    ? 'bg-white text-[#191715] border-white'
-                    : 'bg-white/10 text-white border-white/20 hover:bg-white/20'
-                }`}
-              >
-                Notes
-              </button>
-              <button
-                onClick={exitFullScreen}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition-colors"
-              >
-                <Minimize2 className="w-3.5 h-3.5" />
-                <span>Exit</span>
-              </button>
-            </div>
+            <span className="font-serif text-base sm:text-lg truncate opacity-85">
+              {storyTitle || 'Untitled'}
+            </span>
+            <button
+              onClick={exitFullScreen}
+              aria-label="Exit full screen"
+              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
+            >
+              <Minimize2 className="w-4 h-4" />
+            </button>
           </div>
 
-          {/* Center Book Stage */}
           <div className="flex-1 min-h-0 flex items-center justify-center my-4 relative">
             <button
-              onClick={() => setCurrentSpreadIdx((i) => Math.max(0, i - 1))}
-              disabled={currentSpreadIdx === 0}
-              className="hidden md:flex absolute left-0 z-10 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-20 items-center justify-center transition-colors"
-              aria-label="Previous spread"
+              onClick={() => setCurrentSpreadIdx((i) => Math.max(-1, i - 1))}
+              disabled={currentSpreadIdx <= -1}
+              className="hidden md:flex absolute left-0 z-10 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-15 items-center justify-center transition-colors"
+              aria-label="Previous"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
 
             <div className="w-full max-w-6xl max-h-full flex items-center justify-center px-0 md:px-14">
-              {renderSpreadCanvas(compiledBook.spreads[currentSpreadIdx], currentSpreadIdx)}
+              {currentSpreadIdx === -1
+                ? renderFrontCover({
+                    editable: false,
+                    darkBackdrop: true,
+                    onOpen: () => setCurrentSpreadIdx(0),
+                  })
+                : renderSpreadCanvas(compiledBook.spreads[currentSpreadIdx], currentSpreadIdx)}
             </div>
 
             <button
@@ -2893,33 +3070,34 @@ export default function App() {
                 setCurrentSpreadIdx((i) => Math.min(compiledBook.spreads.length - 1, i + 1))
               }
               disabled={currentSpreadIdx >= compiledBook.spreads.length - 1}
-              className="hidden md:flex absolute right-0 z-10 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-20 items-center justify-center transition-colors"
-              aria-label="Next spread"
+              className="hidden md:flex absolute right-0 z-10 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-15 items-center justify-center transition-colors"
+              aria-label="Next"
             >
               <ChevronRight className="w-5 h-5" />
             </button>
           </div>
 
-          {/* Bottom Touch Controls & Subtle Hint */}
-          <div className="flex items-center justify-between gap-4 max-w-2xl w-full mx-auto">
+          <div className="flex items-center justify-center gap-6 text-xs text-[#A8A29E] font-mono">
             <button
-              onClick={() => setCurrentSpreadIdx((i) => Math.max(0, i - 1))}
-              disabled={currentSpreadIdx === 0}
-              className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-25 text-xs font-medium"
+              onClick={() => setCurrentSpreadIdx((i) => Math.max(-1, i - 1))}
+              disabled={currentSpreadIdx <= -1}
+              className="md:hidden p-2 rounded-full bg-white/10 disabled:opacity-20"
             >
-              Previous
+              <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="text-[11px] text-[#A8A29E] text-center">
-              Swipe or use ← → keys
+            <span>
+              {currentSpreadIdx === -1
+                ? 'Cover'
+                : `${currentSpreadIdx + 1} / ${compiledBook.spreads.length}`}
             </span>
             <button
               onClick={() =>
                 setCurrentSpreadIdx((i) => Math.min(compiledBook.spreads.length - 1, i + 1))
               }
               disabled={currentSpreadIdx >= compiledBook.spreads.length - 1}
-              className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-25 text-xs font-medium"
+              className="md:hidden p-2 rounded-full bg-white/10 disabled:opacity-20"
             >
-              Next
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -3129,6 +3307,15 @@ export default function App() {
                         className="accent-[#B86B4B]"
                       />
                       <span>Enforce visual rhythm (alternate busy &amp; quiet pages)</span>
+                    </label>
+                    <label className="flex items-center gap-2.5 text-xs text-[#23201D] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={showArtDirectorOverlay}
+                        onChange={(e) => setShowArtDirectorOverlay(e.target.checked)}
+                        className="accent-[#B86B4B]"
+                      />
+                      <span>Show layout &amp; scoring notes on book pages</span>
                     </label>
                   </div>
                 </>
