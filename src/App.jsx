@@ -1763,9 +1763,7 @@ function compilePhotoBook(photos, config, layer2Questions, chapterWeights = {}, 
 }
 
 // ============================================================================
-// 8. MAIN APPLICATION COMPONENT (CONTINUOUS 3-ACT 2.5D PARALLAX WORKBENCH)
-// ============================================================================
-// BOOKBINDING CLOTH PALETTES (Tactile Cover & Binding Swatches)
+// 8. MAIN APPLICATION COMPONENT (PHOTOGRAPHIC 2.5D PINNED EVOLVING STAGE)
 // ============================================================================
 const BOOK_BINDINGS = [
   { id: 'cobalt', name: 'Cobalt', coverBg: '#1B3F8B', coverText: '#85C1F2', spine: '#132D66', trim: '#A8D4F8', muted: '#6FA8DC' },
@@ -1776,33 +1774,66 @@ const BOOK_BINDINGS = [
   { id: 'sand', name: 'Oat', coverBg: '#CFC3B1', coverText: '#2A2622', spine: '#BAA991', trim: '#7A563E', muted: '#696054' },
 ];
 
-// Organic loose-print scatter coordinates around the Act II studio desk
-const LOOSE_PRINT_SLOTS = [
-  { left: '3%', top: '6%', rot: -11, w: 176, aspect: '4/3', depth: 0.9 },
-  { left: '19%', top: '3%', rot: 7, w: 158, aspect: '3/4', depth: 0.65 },
-  { left: '72%', top: '4%', rot: -8, w: 172, aspect: '4/3', depth: 0.85 },
-  { left: '84%', top: '12%', rot: 12, w: 164, aspect: '3/4', depth: 1.05 },
-  { left: '2%', top: '38%', rot: 9, w: 168, aspect: '3/4', depth: 0.75 },
-  { left: '86%', top: '44%', rot: -9, w: 174, aspect: '4/3', depth: 0.95 },
-  { left: '4%', top: '71%', rot: -7, w: 184, aspect: '4/3', depth: 1.1 },
-  { left: '22%', top: '78%', rot: 10, w: 162, aspect: '3/4', depth: 0.7 },
-  { left: '66%', top: '79%', rot: -10, w: 178, aspect: '4/3', depth: 0.8 },
-  { left: '82%', top: '72%', rot: 6, w: 166, aspect: '3/4', depth: 1.0 },
-  { left: '41%', top: '2%', rot: -4, w: 156, aspect: '4/3', depth: 0.55 },
-  { left: '48%', top: '82%', rot: 5, w: 168, aspect: '4/3', depth: 0.6 },
+const STAGE_T = [0.0, 0.34, 0.67, 1.0];
+const STAGE_LABELS = ['01 Unbound', '02 Loose Prints', '03 Binding', '04 Table'];
+
+// Radial scatter targets around the evolving book on the pinned 100vh stage
+const SCATTER_VECTORS = [
+  { tx: -295, ty: -185, rot: -11, depth: 1.0 },
+  { tx: 270, ty: -195, rot: 9, depth: 0.85 },
+  { tx: 335, ty: -25, rot: -7, depth: 1.1 },
+  { tx: 285, ty: 175, rot: 12, depth: 0.9 },
+  { tx: -275, ty: 175, rot: -9, depth: 0.8 },
+  { tx: -340, ty: -10, rot: 8, depth: 1.05 },
+  { tx: 35, ty: -240, rot: -5, depth: 0.7 },
+  { tx: 60, ty: 235, rot: 6, depth: 0.75 },
+  { tx: -175, ty: -230, rot: 11, depth: 0.95 },
+  { tx: 205, ty: 225, rot: -10, depth: 0.85 },
 ];
 
+const SHEET_SEEDS = [
+  { ox: -32, oy: 22, r: -7 },
+  { ox: 26, oy: -18, r: 6 },
+  { ox: -14, oy: -10, r: -3 },
+];
+
+const lerp = (a, b, k) => a + (b - a) * k;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const smoothstep = (e0, e1, x) => {
+  const k = clamp((x - e0) / (e1 - e0), 0, 1);
+  return k * k * (3 - 2 * k);
+};
+
 export default function App() {
-  // Continuous 3-act spatial navigation ('unbound' | 'prototype' | 'table')
-  const [activeAct, setActiveAct] = useState('unbound');
+  // Gated Continuous Progress State (t in [0, 1], driven by process gates + wheel)
+  const [activeStage, setActiveStage] = useState(0); // 0 = Unbound, 1 = Prints, 2 = Binding, 3 = Table
+  const [unlockedStage, setUnlockedStage] = useState(0);
+  const [gateHint, setGateHint] = useState('Describe your story to unlock the studio desk');
   const [bookBindingId, setBookBindingId] = useState('cobalt');
   const [printTrayOpen, setPrintTrayOpen] = useState(false);
+  const [chaptersExpanded, setChaptersExpanded] = useState(false);
+  const [isDragActive, setIsDragActive] = useState(false);
 
-  // Refs for zero-rerender 60fps CSS-variable parallax
-  const rootRef = useRef(null);
-  const actUnboundRef = useRef(null);
-  const actPrototypeRef = useRef(null);
-  const actTableRef = useRef(null);
+  // Refs for zero-rerender 60fps pinned-stage animation
+  const targetTRef = useRef(0);
+  const currentTRef = useRef(0);
+  const unlockedStageRef = useRef(0);
+  const isFullScreenRef = useRef(false);
+  const studioOpenRef = useRef(false);
+  const printTrayOpenRef = useRef(false);
+
+  const surfConcreteRef = useRef(null);
+  const surfStudioRef = useRef(null);
+  const surfTableRef = useRef(null);
+  const sunbeamsRef = useRef(null);
+  const propTrayRef = useRef(null);
+  const propCandleRef = useRef(null);
+  const objectAnchorRef = useRef(null);
+  const sheetRefs = useRef([]);
+  const sheetTopRef = useRef(null);
+  const hardcoverRef = useRef(null);
+  const loosePrintRefs = useRef([]);
+  const progressBarRef = useRef(null);
 
   // Out-of-the-way Advanced Studio Drawer ('api' | 'schema' | 'logs')
   const [studioOpen, setStudioOpen] = useState(false);
@@ -1829,24 +1860,23 @@ export default function App() {
     }
   });
 
-  // Act I: Story & Schema State
+  // Stage 1: Story & Schema State
   const [activePresetId, setActivePresetId] = useState('wedding');
   const [storyTitle, setStoryTitle] = useState(LAYER_2_PRESETS.wedding.name);
   const [storyPrompt, setStoryPrompt] = useState('');
   const [layer2Questions, setLayer2Questions] = useState(LAYER_2_PRESETS.wedding.questions);
   const [disabledQuestions, setDisabledQuestions] = useState({});
-  const [schemaSubTab, setSchemaSubTab] = useState('layer2'); // 'layer1' | 'layer2' | 'payload'
+  const [schemaSubTab, setSchemaSubTab] = useState('layer2');
   const [isGeneratingSchema, setIsGeneratingSchema] = useState(false);
   const [newQuestionKey, setNewQuestionKey] = useState('');
   const [newQuestionText, setNewQuestionText] = useState('');
 
-  // Act II: Photos & Classification State
+  // Stage 2: Photos & Classification State
   const [photos, setPhotos] = useState([]);
   const [visiblePhotoCount, setVisiblePhotoCount] = useState(36);
   const [isClassifying, setIsClassifying] = useState(false);
   const [classifyProgress, setClassifyProgress] = useState({ done: 0, total: 0 });
   const [inspectedPhotoId, setInspectedPhotoId] = useState(null);
-  const [isDragActive, setIsDragActive] = useState(false);
   const [sessionUsage, setSessionUsage] = useState({
     calls: 0,
     inputTokens: 0,
@@ -1856,7 +1886,7 @@ export default function App() {
   });
   const fileInputRef = useRef(null);
 
-  // Act II/III: Book Configuration & Reader State (-1 = Front Cover, 0..N-1 = Spreads)
+  // Stage 3 & 4: Book Configuration & Reader State
   const [bookConfig, setBookConfig] = useState({
     targetSpreads: 20,
     cullThreshold: 0.72,
@@ -1877,97 +1907,179 @@ export default function App() {
   const [isFullScreen, setIsFullScreen] = useState(false);
   const touchStartXRef = useRef(null);
 
+  // Keep refs in sync for the 60fps loop & wheel listener
+  useEffect(() => {
+    unlockedStageRef.current = unlockedStage;
+  }, [unlockedStage]);
+  useEffect(() => {
+    isFullScreenRef.current = isFullScreen;
+  }, [isFullScreen]);
+  useEffect(() => {
+    studioOpenRef.current = studioOpen;
+  }, [studioOpen]);
+  useEffect(() => {
+    printTrayOpenRef.current = printTrayOpen;
+  }, [printTrayOpen]);
+
   const activeBinding = useMemo(
     () => BOOK_BINDINGS.find((b) => b.id === bookBindingId) || BOOK_BINDINGS[0],
     [bookBindingId]
   );
 
-  const scrollToAct = useCallback((actId) => {
-    const map = {
-      unbound: actUnboundRef.current,
-      prototype: actPrototypeRef.current,
-      table: actTableRef.current,
-    };
-    const el = map[actId];
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const glideToStage = useCallback((stageIdx, unlockUpTo = null) => {
+    if (typeof unlockUpTo === 'number') {
+      const nextUnlock = Math.max(unlockedStageRef.current, unlockUpTo);
+      unlockedStageRef.current = nextUnlock;
+      setUnlockedStage(nextUnlock);
     }
+    const maxStage = unlockedStageRef.current;
+    const clampedStage = Math.min(stageIdx, maxStage);
+    targetTRef.current = STAGE_T[clampedStage];
   }, []);
 
-  // 60fps Scroll + Pointer 2.5D Parallax Engine (writes directly to CSS vars, zero React rerenders)
+  // ============================================================================
+  // 60FPS CONTINUOUS 2.5D EVOLVING STAGE LOOP (ZERO REACT RERENDERS PER FRAME)
+  // ============================================================================
   useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
-
     let rafId = null;
-    let targetMx = 0;
-    let targetMy = 0;
-    let currentMx = 0;
-    let currentMy = 0;
-    let lastAct = 'unbound';
-
-    const updateParallax = () => {
-      const vh = window.innerHeight || 900;
-      const calcP = (el) => {
-        if (!el) return 0;
-        const rect = el.getBoundingClientRect();
-        const centerOffset = (rect.top + rect.height * 0.5 - vh * 0.5) / vh;
-        return Math.max(-1.4, Math.min(1.4, centerOffset));
-      };
-
-      const p1 = calcP(actUnboundRef.current);
-      const p2 = calcP(actPrototypeRef.current);
-      const p3 = calcP(actTableRef.current);
-
-      currentMx += (targetMx - currentMx) * 0.1;
-      currentMy += (targetMy - currentMy) * 0.1;
-
-      root.style.setProperty('--p1', p1.toFixed(4));
-      root.style.setProperty('--p2', p2.toFixed(4));
-      root.style.setProperty('--p3', p3.toFixed(4));
-      root.style.setProperty('--mx', currentMx.toFixed(4));
-      root.style.setProperty('--my', currentMy.toFixed(4));
-
-      // Determine active act closest to viewport center
-      const scores = [
-        { id: 'unbound', d: Math.abs(p1) },
-        { id: 'prototype', d: Math.abs(p2) },
-        { id: 'table', d: Math.abs(p3) },
-      ].sort((a, b) => a.d - b.d);
-
-      if (scores[0].id !== lastAct) {
-        lastAct = scores[0].id;
-        setActiveAct(lastAct);
-      }
-
-      if (Math.abs(targetMx - currentMx) > 0.001 || Math.abs(targetMy - currentMy) > 0.001) {
-        rafId = requestAnimationFrame(updateParallax);
-      } else {
-        rafId = null;
-      }
-    };
-
-    const schedule = () => {
-      if (!rafId) rafId = requestAnimationFrame(updateParallax);
-    };
+    let mx = 0;
+    let my = 0;
+    let cmx = 0;
+    let cmy = 0;
+    let lastStage = 0;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     const onPointerMove = (e) => {
-      const w = window.innerWidth || 1;
-      const h = window.innerHeight || 1;
-      targetMx = (e.clientX / w - 0.5) * 2;
-      targetMy = (e.clientY / h - 0.5) * 2;
-      schedule();
+      mx = (e.clientX / (window.innerWidth || 1) - 0.5) * 2;
+      my = (e.clientY / (window.innerHeight || 1) - 0.5) * 2;
     };
 
-    window.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule, { passive: true });
+    const onWheel = (e) => {
+      if (isFullScreenRef.current || studioOpenRef.current || printTrayOpenRef.current) return;
+      // Allow scrolling inside overflow areas (like chapter list) without hijacking
+      if (e.target.closest?.('[data-scrollable="true"]')) return;
+      const maxT = STAGE_T[unlockedStageRef.current];
+      const next = targetTRef.current + e.deltaY * 0.00055;
+      if (next > maxT + 0.004 && unlockedStageRef.current < 3) {
+        const msgs = [
+          'Name your story and click Continue to unlock Loose Prints',
+          'Add or load sample prints to unlock Binding',
+          'Click Bind Book to reveal your finished book on the table',
+        ];
+        setGateHint(msgs[unlockedStageRef.current] || 'Complete this step to continue');
+      } else if (unlockedStageRef.current === 3) {
+        setGateHint('All stages unlocked · Scroll freely across the full process');
+      }
+      targetTRef.current = clamp(next, 0, maxT);
+    };
+
+    const tick = () => {
+      rafId = requestAnimationFrame(tick);
+      const t = currentTRef.current + (targetTRef.current - currentTRef.current) * (prefersReduced ? 0.35 : 0.085);
+      currentTRef.current = t;
+
+      cmx += (mx - cmx) * 0.08;
+      cmy += (my - cmy) * 0.08;
+      const px = prefersReduced ? 0 : cmx;
+      const py = prefersReduced ? 0 : cmy;
+
+      const stage = t < 0.17 ? 0 : t < 0.50 ? 1 : t < 0.84 ? 2 : 3;
+      if (stage !== lastStage) {
+        lastStage = stage;
+        setActiveStage(stage);
+      }
+
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scaleX(${clamp(t, 0.02, 1).toFixed(4)})`;
+      }
+
+      const wPrints = smoothstep(0.16, 0.40, t);
+      const wGather = smoothstep(0.50, 0.78, t);
+      const wTable = smoothstep(0.72, 1.0, t);
+
+      // 1. Continuous Photographic Surface Crossfades
+      if (surfConcreteRef.current) {
+        surfConcreteRef.current.style.opacity = (1 - wPrints).toFixed(3);
+        surfConcreteRef.current.style.transform = `translate3d(${(px * -8).toFixed(1)}px, ${(py * -8).toFixed(1)}px, 0) scale(${lerp(1.03, 1.09, wPrints).toFixed(4)})`;
+      }
+      if (surfStudioRef.current) {
+        surfStudioRef.current.style.opacity = (wPrints * (1 - wTable)).toFixed(3);
+        surfStudioRef.current.style.transform = `translate3d(${(px * -5).toFixed(1)}px, ${(py * -5).toFixed(1)}px, 0) scale(1.04)`;
+      }
+      if (surfTableRef.current) {
+        surfTableRef.current.style.opacity = wTable.toFixed(3);
+        surfTableRef.current.style.transform = `translate3d(${(px * -10).toFixed(1)}px, ${(py * -10).toFixed(1)}px, 0) scale(${lerp(1.09, 1.03, wTable).toFixed(4)})`;
+      }
+      if (sunbeamsRef.current) {
+        sunbeamsRef.current.style.opacity = wTable.toFixed(3);
+        sunbeamsRef.current.style.transform = `translate3d(${(px * 16).toFixed(1)}px, ${(py * 12).toFixed(1)}px, 0)`;
+      }
+
+      // 2. Native RGBA Tabletop Props (Travertine Tray + Lit Frosted Candle)
+      if (propTrayRef.current) {
+        propTrayRef.current.style.opacity = wTable.toFixed(3);
+        propTrayRef.current.style.transform = `translate3d(${(lerp(-95, 0, wTable) + px * 16).toFixed(1)}px, ${(lerp(-60, 0, wTable) + py * 12).toFixed(1)}px, 0) rotate(-6deg)`;
+      }
+      if (propCandleRef.current) {
+        propCandleRef.current.style.opacity = wTable.toFixed(3);
+        propCandleRef.current.style.transform = `translate3d(${(lerp(95, 0, wTable) + px * 20).toFixed(1)}px, ${(lerp(-50, 0, wTable) + py * 14).toFixed(1)}px, 0)`;
+      }
+
+      // 3. The One Evolving Book Object Anchor (2.5D tilt + editorial angle)
+      if (objectAnchorRef.current) {
+        const rotX = lerp(5, 11, wTable) - py * 5;
+        const rotY = px * 6;
+        const rotZ = lerp(1.5, -6.5, wTable);
+        const sc = lerp(0.96, 1.04, wTable);
+        objectAnchorRef.current.style.transform = `translate3d(${(px * -10).toFixed(1)}px, ${(py * -8).toFixed(1)}px, 0) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) rotateZ(${rotZ.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
+      }
+
+      // 4. Loose Ribbed Cotton Sheets Align Tightly as wGather -> 1
+      const fan = 1 - wGather;
+      const sheetFade = 1 - smoothstep(0.76, 0.92, t);
+      SHEET_SEEDS.forEach((s, idx) => {
+        const el = sheetRefs.current[idx];
+        if (!el) return;
+        el.style.transform = `translate3d(${(s.ox * fan).toFixed(1)}px, ${(s.oy * fan).toFixed(1)}px, ${idx * 3}px) rotate(${(s.r * fan).toFixed(2)}deg)`;
+        el.style.opacity = sheetFade.toFixed(3);
+      });
+      if (sheetTopRef.current) {
+        sheetTopRef.current.style.opacity = sheetFade.toFixed(3);
+      }
+
+      // 5. Hardcover Cloth Wraps Over the Aligned Sheets
+      const wrap = smoothstep(0.56, 0.86, t);
+      if (hardcoverRef.current) {
+        hardcoverRef.current.style.opacity = wrap.toFixed(3);
+        hardcoverRef.current.style.pointerEvents = wrap > 0.72 ? 'auto' : 'none';
+        hardcoverRef.current.style.transform = `translate3d(${lerp(-42, 0, wrap).toFixed(1)}px, ${lerp(-24, 0, wrap).toFixed(1)}px, ${lerp(88, 18, wrap).toFixed(1)}px) rotateY(${lerp(-22, 0, wrap).toFixed(2)}deg)`;
+      }
+
+      // 6. Loose Matte Prints Drift Out on Stage 1, Then Pull Into the Book on Stage 2
+      SCATTER_VECTORS.forEach((v, i) => {
+        const el = loosePrintRefs.current[i];
+        if (!el) return;
+        const show = smoothstep(0.14 + i * 0.014, 0.36 + i * 0.014, t);
+        const absorb = smoothstep(0.52 + i * 0.014, 0.78 + i * 0.014, t);
+        const op = show * (1 - absorb);
+        const x = lerp(v.tx * 1.32, lerp(v.tx, 0, absorb), show) + px * (14 * v.depth);
+        const y = lerp(v.ty * 1.32, lerp(v.ty, 0, absorb), show) + py * (10 * v.depth);
+        const scP = lerp(0.78, 1.0, show) * lerp(1.0, 0.42, absorb);
+        el.style.opacity = op.toFixed(3);
+        el.style.pointerEvents = op > 0.45 ? 'auto' : 'none';
+        el.style.transform = `translate3d(calc(-50% + ${x.toFixed(1)}px), calc(-50% + ${y.toFixed(1)}px), 0) rotate(${lerp(v.rot, 0, absorb).toFixed(2)}deg) scale(${scP.toFixed(3)})`;
+      });
+    };
+
     window.addEventListener('pointermove', onPointerMove, { passive: true });
-    schedule();
+    window.addEventListener('wheel', onWheel, { passive: true });
+    rafId = requestAnimationFrame(tick);
 
     return () => {
-      window.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', schedule);
       window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('wheel', onWheel);
       if (rafId) cancelAnimationFrame(rafId);
     };
   }, []);
@@ -2024,16 +2136,16 @@ export default function App() {
     }
   }, [compiledBook.spreads.length, currentSpreadIdx]);
 
-  // Keyboard navigation in Prototype & Full-Screen Reader
+  // Keyboard navigation in Full-Screen Reader
   useEffect(() => {
-    if (compiledBook.spreads.length === 0 && !isFullScreen) return;
+    if (!isFullScreen) return;
     const onKeyDown = (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       if (e.key === 'ArrowRight') {
         setCurrentSpreadIdx((i) => Math.min(Math.max(0, compiledBook.spreads.length - 1), i + 1));
       } else if (e.key === 'ArrowLeft') {
-        setCurrentSpreadIdx((i) => Math.max(isFullScreen ? -1 : 0, i - 1));
-      } else if (e.key === 'Escape' && isFullScreen) {
+        setCurrentSpreadIdx((i) => Math.max(-1, i - 1));
+      } else if (e.key === 'Escape') {
         setIsFullScreen(false);
         if (document.fullscreenElement) {
           document.exitFullscreen?.().catch(() => {});
@@ -2046,8 +2158,8 @@ export default function App() {
 
   const enterFullScreen = (startIdx = 0) => {
     if (compiledBook.spreads.length === 0) {
-      showToast('Drop prints & bind your book first.', 'info');
-      scrollToAct('prototype');
+      showToast('Bind your prints first to open the book.', 'info');
+      glideToStage(Math.min(2, unlockedStageRef.current));
       return;
     }
     setCurrentSpreadIdx(Math.max(-1, Math.min(compiledBook.spreads.length - 1, startIdx)));
@@ -2085,7 +2197,7 @@ export default function App() {
     if (delta < 0) {
       setCurrentSpreadIdx((i) => Math.min(Math.max(0, compiledBook.spreads.length - 1), i + 1));
     } else {
-      setCurrentSpreadIdx((i) => Math.max(isFullScreen ? -1 : 0, i - 1));
+      setCurrentSpreadIdx((i) => Math.max(-1, i - 1));
     }
   };
 
@@ -2258,6 +2370,13 @@ export default function App() {
         allProcessed.push(...res);
       }
       setPhotos((prev) => [...prev, ...allProcessed]);
+      const nextUnlock = Math.max(unlockedStageRef.current, 2);
+      unlockedStageRef.current = nextUnlock;
+      setUnlockedStage(nextUnlock);
+      setGateHint('Prints scattered · Scroll or click Continue to bind');
+      if (targetTRef.current < STAGE_T[1]) {
+        targetTRef.current = STAGE_T[1];
+      }
       showToast(`Added ${allProcessed.length} print${allProcessed.length > 1 ? 's' : ''}.`, 'success');
     } catch {
       showToast('Some photos could not be read.', 'error');
@@ -2268,10 +2387,14 @@ export default function App() {
     const samplePreset = activePresetId === 'everyday' ? 'everyday' : 'wedding';
     const samples = generateSamplePhotos(samplePreset);
     setPhotos(samples);
+    const nextUnlock = Math.max(unlockedStageRef.current, 2);
+    unlockedStageRef.current = nextUnlock;
+    setUnlockedStage(nextUnlock);
+    setGateHint('16 sample prints scattered · Continue to Binding');
     showToast(`Scattered 16 sample prints on the desk.`, 'success');
   };
 
-  const handleRunClassification = async ({ scrollToTableOnFinish = true } = {}) => {
+  const handleRunClassification = async () => {
     if (photos.length === 0) {
       showToast('Drop prints or load the sample set first.', 'error');
       return;
@@ -2315,7 +2438,7 @@ export default function App() {
             answers = res.answers;
             usage = res.usage;
           } else {
-            await new Promise((r) => setTimeout(r, 40 + Math.random() * 45));
+            await new Promise((r) => setTimeout(r, 38 + Math.random() * 42));
             answers = buildSimulatedAnswers(photo, activeQuestions);
             const estTokens = estimateDecisionsInputTokens(activeQuestions);
             usage = {
@@ -2371,10 +2494,9 @@ export default function App() {
     if (successCount > 0) {
       setCurrentSpreadIdx(0);
       setViewMode('spread');
-      showToast('Book bound & ready on the table.', 'success');
-      if (scrollToTableOnFinish) {
-        setTimeout(() => scrollToAct('table'), 360);
-      }
+      glideToStage(3, 3);
+      setGateHint('All stages unlocked · Scroll freely or click the book to open');
+      showToast('Book bound & resting on the table.', 'success');
     }
   };
 
@@ -2449,10 +2571,10 @@ export default function App() {
       .map(([key, desc]) => ({ key, label: key.replace(/_/g, ' '), desc }));
   }, [layer2Questions]);
 
-  // Select up to 12 evenly distributed photos for the loose background scatter in Act II
+  // Select up to 10 evenly distributed photos for the radial loose-print scatter around the evolving book
   const scatteredPrints = useMemo(() => {
     if (photos.length === 0) return [];
-    const maxSlots = LOOSE_PRINT_SLOTS.length;
+    const maxSlots = SCATTER_VECTORS.length;
     if (photos.length <= maxSlots) return photos;
     const step = photos.length / maxSlots;
     return Array.from({ length: maxSlots }, (_, i) => photos[Math.floor(i * step)]);
@@ -2462,7 +2584,7 @@ export default function App() {
     compiledBook.spreads[0]?.photos?.[0] || compiledBook.spreads[0]?.left?.photos?.[0] || null;
 
   // ============================================================================
-  // RENDER HELPERS FOR BOOK PAGES, SPREADS & COFFEE TABLE COVER
+  // RENDER HELPERS FOR FULL-SCREEN READER & EDITORIAL HARDCOVER
   // ============================================================================
   const renderPageSlot = (page, pageNum) => {
     if (!page) {
@@ -2479,7 +2601,6 @@ export default function App() {
 
     return (
       <div className="relative w-full h-full bg-[#FCFBF8] flex flex-col justify-between p-4 sm:p-6 md:p-8 select-none">
-        {/* Subtle Archival Paper Grain */}
         <div
           className="pointer-events-none absolute inset-0 opacity-35 mix-blend-multiply"
           style={{
@@ -2487,7 +2608,6 @@ export default function App() {
             backgroundSize: '360px 360px',
           }}
         />
-
         <div className="relative z-10 flex items-center justify-between text-[9px] sm:text-[10px] tracking-[0.18em] uppercase text-[#8A847C] mb-2">
           <span className="truncate">{chapterLabel}</span>
           <span className="shrink-0 ml-2 opacity-75">
@@ -2574,7 +2694,7 @@ export default function App() {
   const renderLayoutGlyph = (key) => {
     if (key === 'twoPageSpread') {
       return (
-        <span className="relative inline-flex w-6 h-4 rounded-[2px] border border-current overflow-hidden">
+        <span className="relative inline-flex w-5 h-3.5 rounded-[2px] border border-current overflow-hidden">
           <span className="w-full h-full bg-current opacity-30" />
           <span className="absolute inset-y-0 left-1/2 w-px bg-current opacity-60" />
         </span>
@@ -2582,7 +2702,7 @@ export default function App() {
     }
     if (key === 'fullPage') {
       return (
-        <span className="inline-flex w-6 h-4 gap-[2px]">
+        <span className="inline-flex w-5 h-3.5 gap-[2px]">
           <span className="flex-1 rounded-[1.5px] border border-current bg-current/25" />
           <span className="flex-1 rounded-[1.5px] border border-current bg-current/25" />
         </span>
@@ -2590,14 +2710,14 @@ export default function App() {
     }
     if (key === 'twoUp') {
       return (
-        <span className="inline-flex flex-col w-4 h-4 gap-[2px]">
+        <span className="inline-flex flex-col w-3.5 h-3.5 gap-[2px]">
           <span className="flex-1 rounded-[1px] border border-current bg-current/25" />
           <span className="flex-1 rounded-[1px] border border-current bg-current/25" />
         </span>
       );
     }
     return (
-      <span className="grid grid-cols-2 grid-rows-2 w-4 h-4 gap-[2px]">
+      <span className="grid grid-cols-2 grid-rows-2 w-3.5 h-3.5 gap-[2px]">
         <span className="rounded-[1px] border border-current bg-current/25" />
         <span className="rounded-[1px] border border-current bg-current/25" />
         <span className="rounded-[1px] border border-current bg-current/25" />
@@ -2606,12 +2726,7 @@ export default function App() {
     );
   };
 
-  // Tactile Editorial Coffee-Table Hardcover Book (used in Act III & Full-Screen Cover)
-  const renderEditorialHardcover = ({
-    onOpen = null,
-    darkBackdrop = false,
-    angled = false,
-  } = {}) => {
+  const renderEditorialHardcoverContent = ({ onOpen = null, compact = false } = {}) => {
     const isBound = compiledBook.spreads.length > 0;
     const words = (storyTitle || 'Untitled').trim().split(/\s+/);
     const topLine = words.length > 1 ? words.slice(0, Math.ceil(words.length / 2)).join(' ') : words[0];
@@ -2620,183 +2735,131 @@ export default function App() {
     return (
       <div
         onClick={onOpen || undefined}
-        onTouchStart={onOpen ? handleTouchStart : undefined}
-        onTouchEnd={onOpen ? handleTouchEnd : undefined}
-        className={`relative mx-auto w-full max-w-[330px] sm:max-w-[390px] aspect-[4/5] select-none transition-all duration-500 ease-out ${
+        className={`relative w-full h-full rounded-r-[7px] rounded-l-[3px] overflow-hidden flex flex-col justify-between p-7 sm:p-8 select-none transition-colors duration-300 ${
           onOpen ? 'cursor-pointer group' : ''
-        } ${
-          angled
-            ? '-rotate-[5deg] hover:-rotate-[1.5deg] hover:-translate-y-1.5 hover:scale-[1.015]'
-            : 'hover:-translate-y-0.5'
         }`}
+        style={{
+          backgroundColor: activeBinding.coverBg,
+          color: activeBinding.coverText,
+          boxShadow:
+            '24px 34px 60px -14px rgba(36,26,16,0.5), 6px 10px 22px -6px rgba(36,26,16,0.25), inset 0 1px 0 rgba(255,255,255,0.24)',
+        }}
       >
-        {/* Physical Stacked White Page Block (Right & Bottom Thickness) */}
+        {/* Real Macro Woven Bookcloth Overlay (NB3 Asset) */}
         <div
-          className="absolute top-[7px] bottom-[5px] -right-[11px] w-[13px] rounded-r-[3px] border-y border-r border-[#CFC9BE]"
+          className="pointer-events-none absolute inset-0 opacity-40 mix-blend-overlay"
           style={{
-            background:
-              'repeating-linear-gradient(90deg, #FBF9F5 0px, #FBF9F5 1.5px, #E4DFD5 1.5px, #E4DFD5 3px)',
-            boxShadow: '6px 10px 18px rgba(24,18,12,0.22)',
+            backgroundImage: 'url(/atelier/book-cloth-texture.webp)',
+            backgroundSize: '250px 250px',
           }}
         />
+        {/* Golden-Hour Diagonal Sheen */}
         <div
-          className="absolute left-[10px] right-[-8px] -bottom-[9px] h-[10px] rounded-b-[3px] border-x border-b border-[#CFC9BE]"
+          className="pointer-events-none absolute inset-0 opacity-35"
           style={{
             background:
-              'repeating-linear-gradient(180deg, #F6F3EC 0px, #F6F3EC 1.5px, #DFDAD0 1.5px, #DFDAD0 3px)',
+              'linear-gradient(132deg, rgba(255,244,222,0.28) 0%, rgba(255,244,222,0.06) 36%, rgba(0,0,0,0) 58%, rgba(0,0,0,0.18) 100%)',
+          }}
+        />
+        {/* Left Spine Hinge */}
+        <div
+          className="pointer-events-none absolute inset-y-0 left-0 w-7"
+          style={{
+            background: `linear-gradient(90deg, ${activeBinding.spine} 0%, ${activeBinding.spine}D8 62%, rgba(0,0,0,0.28) 80%, rgba(255,255,255,0.22) 88%, transparent 100%)`,
           }}
         />
 
-        {/* Hardcover Cloth Board */}
-        <div
-          className="relative w-full h-full rounded-r-[7px] rounded-l-[3px] overflow-hidden flex flex-col justify-between p-7 sm:p-9 transition-colors duration-300"
-          style={{
-            backgroundColor: activeBinding.coverBg,
-            color: activeBinding.coverText,
-            boxShadow: darkBackdrop
-              ? '0 34px 75px -16px rgba(0,0,0,0.75), inset 0 1px 0 rgba(255,255,255,0.22)'
-              : '22px 32px 58px -14px rgba(36,26,16,0.48), 6px 10px 20px -6px rgba(36,26,16,0.25), inset 0 1px 0 rgba(255,255,255,0.24)',
-          }}
-        >
-          {/* Real Macro Woven Bookcloth Overlay (NB3 Asset) */}
-          <div
-            className="pointer-events-none absolute inset-0 opacity-40 mix-blend-overlay"
-            style={{
-              backgroundImage: 'url(/atelier/book-cloth-texture.webp)',
-              backgroundSize: '260px 260px',
-            }}
-          />
+        <div className="relative z-10 flex-1 ml-4 flex flex-col justify-between py-1">
+          <div className="flex items-center justify-between text-[10px] tracking-[0.25em] uppercase opacity-75 font-mono">
+            <span>{new Date().getFullYear()}</span>
+            <span>{isBound ? `${compiledBook.spreads.length} Spreads` : `${storyChaptersList.length} Chapters`}</span>
+          </div>
 
-          {/* Diagonal Golden-Hour Studio Light Sheen */}
-          <div
-            className="pointer-events-none absolute inset-0 opacity-35"
-            style={{
-              background:
-                'linear-gradient(132deg, rgba(255,244,222,0.28) 0%, rgba(255,244,222,0.06) 36%, rgba(0,0,0,0) 58%, rgba(0,0,0,0.18) 100%)',
-            }}
-          />
-
-          {/* Left Spine Binding Groove & Hinge */}
-          <div
-            className="pointer-events-none absolute inset-y-0 left-0 w-8"
-            style={{
-              background: `linear-gradient(90deg, ${activeBinding.spine} 0%, ${activeBinding.spine}D8 62%, rgba(0,0,0,0.28) 80%, rgba(255,255,255,0.22) 88%, transparent 100%)`,
-            }}
-          />
-
-          {/* Editorial Cover Typography Layout (Reference 3 inspired) */}
-          <div className="relative z-10 flex-1 ml-4 flex flex-col justify-between py-2">
-            {/* Top Editorial Meta */}
-            <div className="flex items-center justify-between text-[10px] tracking-[0.26em] uppercase opacity-75 font-mono">
-              <span>{new Date().getFullYear()}</span>
-              <span>
-                {isBound
-                  ? `${compiledBook.spreads.length} Spreads`
-                  : `${storyChaptersList.length} Chapters`}
-              </span>
-            </div>
-
-            {/* Bold Editorial Display Title + Optional Tip-In Window */}
-            <div className="my-auto py-4 space-y-5">
-              <div className="space-y-1">
-                <h2 className="font-serif uppercase text-4xl sm:text-5xl font-normal tracking-[0.04em] leading-[0.95] break-words">
-                  {topLine}
-                </h2>
-                {bottomLine && (
-                  <div className="flex items-baseline justify-between gap-3 pt-1">
-                    <span className="font-serif uppercase text-4xl sm:text-5xl font-normal tracking-[0.04em] leading-[0.95] break-words">
-                      {bottomLine}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between gap-4 pt-2">
-                <div className="text-[10px] tracking-[0.2em] uppercase opacity-75 leading-relaxed max-w-[140px]">
-                  <div>{storyChaptersList.slice(0, 2).map((c) => c.label).join(' · ')}</div>
-                  {isBound && (
-                    <div className="opacity-70 mt-0.5">
-                      {compiledBook.stats.placedPhotos} Curated Plates
-                    </div>
-                  )}
+          <div className="my-auto py-3 space-y-4">
+            <div className="space-y-1">
+              <h2
+                className={`font-serif uppercase font-normal tracking-[0.04em] leading-[0.95] break-words ${
+                  compact ? 'text-3xl sm:text-4xl' : 'text-4xl sm:text-5xl'
+                }`}
+              >
+                {topLine}
+              </h2>
+              {bottomLine && (
+                <div
+                  className={`font-serif uppercase font-normal tracking-[0.04em] leading-[0.95] break-words ${
+                    compact ? 'text-3xl sm:text-4xl' : 'text-4xl sm:text-5xl'
+                  }`}
+                >
+                  {bottomLine}
                 </div>
-
-                {coverPhoto && (
-                  <div className="w-20 h-24 sm:w-24 sm:h-28 rounded-[2px] overflow-hidden shadow-md ring-1 ring-black/20 shrink-0">
-                    <img
-                      src={coverPhoto.dataUrl}
-                      alt=""
-                      className="w-full h-full object-cover"
-                      style={{ objectPosition: coverPhoto.meta?.objectPosition || '50% 50%' }}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Bottom Interactive Open Cue */}
-            <div className="flex items-center justify-between pt-3 border-t border-current/20">
-              <span className="text-[10px] tracking-[0.26em] uppercase opacity-65">Folio Edition</span>
-              {onOpen && (
-                <span className="inline-flex items-center gap-1.5 text-[11px] tracking-[0.22em] uppercase font-medium opacity-85 group-hover:opacity-100 transition-all">
-                  <span>{isBound ? 'Open Book' : 'Bind Prints'}</span>
-                  <ChevronRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
-                </span>
               )}
             </div>
+
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <div className="text-[9px] tracking-[0.18em] uppercase opacity-75 leading-relaxed max-w-[130px]">
+                <div>{storyChaptersList.slice(0, 2).map((c) => c.label).join(' · ')}</div>
+                {isBound && <div className="opacity-70 mt-0.5">{compiledBook.stats.placedPhotos} Plates</div>}
+              </div>
+              {coverPhoto && (
+                <div className="w-16 h-20 sm:w-20 sm:h-24 rounded-[2px] overflow-hidden shadow-md ring-1 ring-black/20 shrink-0">
+                  <img
+                    src={coverPhoto.dataUrl}
+                    alt=""
+                    className="w-full h-full object-cover"
+                    style={{ objectPosition: coverPhoto.meta?.objectPosition || '50% 50%' }}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-2.5 border-t border-current/20">
+            <span className="text-[9px] tracking-[0.24em] uppercase opacity-65">Folio Edition</span>
+            {onOpen && (
+              <span className="inline-flex items-center gap-1 text-[10px] tracking-[0.2em] uppercase font-medium opacity-85 group-hover:opacity-100">
+                <span>{isBound ? 'Open Book' : 'Bind First'}</span>
+                <ChevronRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5" />
+              </span>
+            )}
           </div>
         </div>
       </div>
     );
   };
 
-  const renderSpreadCanvas = (spread, idx, { interactive = true, prototypeStyle = false } = {}) => {
+  const renderSpreadCanvas = (spread, idx) => {
     if (!spread) return null;
     const leftPageNum = idx * 2 + 1;
     const rightPageNum = idx * 2 + 2;
     const total = Math.max(1, compiledBook.spreads.length);
-    const leftStackPx = prototypeStyle ? 2 : Math.max(3, Math.round(((idx + 1) / total) * 11));
-    const rightStackPx = prototypeStyle ? 2 : Math.max(3, Math.round(((total - idx) / total) * 11));
+    const leftStackPx = Math.max(3, Math.round(((idx + 1) / total) * 11));
+    const rightStackPx = Math.max(3, Math.round(((total - idx) / total) * 11));
 
     return (
       <div
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className={`relative w-full transition-colors duration-300 ${
-          prototypeStyle
-            ? 'p-0 rounded-[4px]'
-            : 'p-[7px] sm:p-[10px] rounded-[8px] shadow-2xl'
-        }`}
-        style={{
-          backgroundColor: prototypeStyle ? 'transparent' : activeBinding.coverBg,
-          boxShadow: prototypeStyle
-            ? '0 32px 64px -18px rgba(28,24,20,0.34), 0 8px 20px -8px rgba(28,24,20,0.18)'
-            : undefined,
-        }}
+        className="relative w-full p-[7px] sm:p-[10px] rounded-[8px] shadow-2xl transition-colors duration-300"
+        style={{ backgroundColor: activeBinding.coverBg }}
       >
-        {/* Dynamic Left & Right Stacked Page Edges in Finished Book Mode */}
-        {!prototypeStyle && (
-          <>
-            <div
-              className="pointer-events-none hidden sm:block absolute inset-y-[10px] rounded-l-[2px] border-y border-l border-[#D5CFC4]"
-              style={{
-                left: `${10 - leftStackPx}px`,
-                width: `${leftStackPx}px`,
-                background:
-                  'repeating-linear-gradient(90deg, #FAF8F4 0px, #FAF8F4 1.5px, #E4DFD5 1.5px, #E4DFD5 3px)',
-              }}
-            />
-            <div
-              className="pointer-events-none hidden sm:block absolute inset-y-[10px] rounded-r-[2px] border-y border-r border-[#D5CFC4]"
-              style={{
-                right: `${10 - rightStackPx}px`,
-                width: `${rightStackPx}px`,
-                background:
-                  'repeating-linear-gradient(90deg, #FAF8F4 0px, #FAF8F4 1.5px, #E4DFD5 1.5px, #E4DFD5 3px)',
-              }}
-            />
-          </>
-        )}
+        <div
+          className="pointer-events-none hidden sm:block absolute inset-y-[10px] rounded-l-[2px] border-y border-l border-[#D5CFC4]"
+          style={{
+            left: `${10 - leftStackPx}px`,
+            width: `${leftStackPx}px`,
+            background:
+              'repeating-linear-gradient(90deg, #FAF8F4 0px, #FAF8F4 1.5px, #E4DFD5 1.5px, #E4DFD5 3px)',
+          }}
+        />
+        <div
+          className="pointer-events-none hidden sm:block absolute inset-y-[10px] rounded-r-[2px] border-y border-r border-[#D5CFC4]"
+          style={{
+            right: `${10 - rightStackPx}px`,
+            width: `${rightStackPx}px`,
+            background:
+              'repeating-linear-gradient(90deg, #FAF8F4 0px, #FAF8F4 1.5px, #E4DFD5 1.5px, #E4DFD5 3px)',
+          }}
+        />
 
         <div className="relative w-full aspect-[16/10] bg-[#FCFBF8] rounded-[3px] overflow-hidden flex border border-[#DDD8CE]">
           {spread.type === 'twoPageSpread' && spread.photos[0] ? (
@@ -2842,57 +2905,47 @@ export default function App() {
             </>
           )}
 
-          {/* Subtle Saddle-Stitch Marks in Prototype Mode */}
-          {prototypeStyle && (
-            <div className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 flex flex-col justify-evenly py-8 z-20">
-              {[0, 1, 2].map((s) => (
-                <span key={s} className="w-[2px] h-5 rounded-full bg-[#B7AFA3]/75 shadow-xs" />
-              ))}
-            </div>
-          )}
-
           {/* Direct Click-to-Turn Left / Right Zones */}
-          {interactive && (
-            <>
-              <button
-                type="button"
-                onClick={() => setCurrentSpreadIdx((i) => Math.max(isFullScreen ? -1 : 0, i - 1))}
-                disabled={idx <= (isFullScreen ? -1 : 0)}
-                aria-label="Previous spread"
-                className="absolute inset-y-0 left-0 w-1/4 z-10 cursor-w-resize disabled:cursor-default focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  setCurrentSpreadIdx((i) => Math.min(compiledBook.spreads.length - 1, i + 1))
-                }
-                disabled={idx >= compiledBook.spreads.length - 1}
-                aria-label="Next spread"
-                className="absolute inset-y-0 right-0 w-1/4 z-10 cursor-e-resize disabled:cursor-default focus:outline-none"
-              />
-            </>
-          )}
+          <button
+            type="button"
+            onClick={() => setCurrentSpreadIdx((i) => Math.max(-1, i - 1))}
+            disabled={idx <= -1}
+            aria-label="Previous spread"
+            className="absolute inset-y-0 left-0 w-1/4 z-10 cursor-w-resize disabled:cursor-default focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => setCurrentSpreadIdx((i) => Math.min(compiledBook.spreads.length - 1, i + 1))}
+            disabled={idx >= compiledBook.spreads.length - 1}
+            aria-label="Next spread"
+            className="absolute inset-y-0 right-0 w-1/4 z-10 cursor-e-resize disabled:cursor-default focus:outline-none"
+          />
         </div>
       </div>
     );
   };
 
   // ============================================================================
-  // MAIN RENDER — CONTINUOUS 3-ACT 2.5D PARALLAX BOOKBINDING JOURNEY
+  // MAIN RENDER — SINGLE PINNED 100VH PHOTOGRAPHIC 2.5D EVOLVING STAGE
   // ============================================================================
   const activeSpreadIdxSafe = Math.max(0, Math.min(Math.max(0, compiledBook.spreads.length - 1), currentSpreadIdx));
 
   return (
     <div
-      ref={rootRef}
-      className="relative min-h-screen text-[#23201D] overflow-x-clip"
-      style={{
-        '--p1': '0',
-        '--p2': '1',
-        '--p3': '1',
-        '--mx': '0',
-        '--my': '0',
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!isDragActive) setIsDragActive(true);
       }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDragActive(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDragActive(false);
+        handleFileUpload(e.dataTransfer.files);
+      }}
+      className="fixed inset-0 w-screen h-screen overflow-hidden text-[#23201D] select-none"
+      style={{ perspective: '1400px' }}
     >
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&display=swap');
@@ -2901,7 +2954,6 @@ export default function App() {
         .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
       `}</style>
 
-      {/* Hidden File Input Shared Across Workbench */}
       <input
         ref={fileInputRef}
         type="file"
@@ -2911,71 +2963,652 @@ export default function App() {
         onChange={(e) => handleFileUpload(e.target.files)}
       />
 
-      {/* Floating Minimal Thread Header (Always Accessible, Never Blocks the Table) */}
-      <header className="fixed top-4 inset-x-0 z-40 pointer-events-none px-4 sm:px-6">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
-          {/* Brand Pill */}
-          <button
-            type="button"
-            onClick={() => scrollToAct('unbound')}
-            className="pointer-events-auto inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FAF8F4]/85 backdrop-blur-md border border-black/10 shadow-xs hover:bg-white transition-colors"
-          >
-            <span
-              className="w-3.5 h-3.5 rounded-full ring-1 ring-black/15 transition-colors"
-              style={{ backgroundColor: activeBinding.coverBg }}
-            />
-            <span className="font-serif text-sm font-medium tracking-tight text-[#23201D]">Folio</span>
-          </button>
+      {/* ====================================================================
+          CONTINUOUSLY MORPHING STUDIO SURFACES (REAL NANO BANANA 3 WEBP ASSETS)
+         ==================================================================== */}
+      <div
+        ref={surfConcreteRef}
+        className="pointer-events-none absolute -inset-10 bg-cover bg-center will-change-transform"
+        style={{ backgroundImage: 'url(/atelier/concrete-plaster-bg.webp)', opacity: 1 }}
+      />
+      <div
+        ref={surfStudioRef}
+        className="pointer-events-none absolute -inset-10 bg-cover bg-center will-change-transform"
+        style={{ backgroundImage: 'url(/atelier/studio-table-surface.webp)', opacity: 0 }}
+      />
+      <div
+        ref={surfTableRef}
+        className="pointer-events-none absolute -inset-10 bg-cover bg-center will-change-transform"
+        style={{ backgroundImage: 'url(/atelier/coffee-table-bg.webp)', opacity: 0 }}
+      />
 
-          {/* Continuous 3-Act Spatial Progress Thread */}
-          <nav className="pointer-events-auto flex items-center gap-1 bg-[#FAF8F4]/85 backdrop-blur-md border border-black/10 shadow-xs rounded-full px-1.5 py-1">
-            {[
-              { id: 'unbound', label: 'Unbound' },
-              { id: 'prototype', label: 'Prints', count: photos.length || null },
-              { id: 'table', label: 'Table', count: compiledBook.spreads.length || null },
-            ].map((item, i) => {
-              const active = activeAct === item.id;
-              return (
-                <React.Fragment key={item.id}>
-                  {i > 0 && <span className="hidden sm:block w-3 border-t border-dashed border-[#C7C0B5]" />}
+      {/* Golden-Hour Diagonal Window Light Overlay */}
+      <div
+        ref={sunbeamsRef}
+        className="pointer-events-none absolute -inset-10 z-20 will-change-transform"
+        style={{
+          opacity: 0,
+          mixBlendMode: 'soft-light',
+          background:
+            'linear-gradient(128deg, transparent 14%, rgba(255,236,198,0.28) 26%, transparent 38%, rgba(255,236,198,0.32) 50%, transparent 64%)',
+        }}
+      />
+
+      {/* Drag-Over Luminous Cue */}
+      {isDragActive && (
+        <div className="pointer-events-none fixed inset-4 z-40 rounded-3xl border-2 border-dashed border-[#B86B4B] bg-[#FAF8F4]/35 backdrop-blur-[2px] flex items-center justify-center">
+          <div className="px-6 py-3 rounded-full bg-[#23201D] text-[#FAF8F4] font-serif text-lg shadow-xl">
+            Drop loose prints onto the studio desk
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================
+          STAGE 04 TABLETOP PROPS (NATIVE RGBA TRANSPARENT CUTOUTS)
+         ==================================================================== */}
+      <div
+        ref={propTrayRef}
+        className="pointer-events-none absolute top-14 -left-10 sm:top-16 sm:left-8 md:left-14 z-10 w-40 sm:w-56 md:w-64 will-change-transform"
+        style={{
+          opacity: 0,
+          filter: 'drop-shadow(18px 24px 26px rgba(34,24,14,0.38))',
+        }}
+      >
+        <img src="/atelier/travertine-tray-prop.webp" alt="" className="w-full h-auto" />
+      </div>
+
+      <div
+        ref={propCandleRef}
+        className="pointer-events-none absolute top-14 -right-8 sm:top-16 sm:right-12 md:right-24 z-10 w-32 sm:w-44 md:w-52 will-change-transform"
+        style={{ opacity: 0 }}
+      >
+        <div
+          className="candle-glow absolute inset-0 rounded-full blur-2xl"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(255,214,138,0.52) 0%, rgba(255,184,92,0.18) 45%, rgba(255,184,92,0) 75%)',
+          }}
+        />
+        <img
+          src="/atelier/frosted-candle-prop.webp"
+          alt=""
+          className="relative w-full h-auto"
+          style={{ filter: 'drop-shadow(16px 22px 24px rgba(34,24,14,0.36))' }}
+        />
+      </div>
+
+      {/* ====================================================================
+          LOOSE SINGLE MATTE PRINTS PLANE (RADIALLY SCATTERED AROUND THE BOOK)
+         ==================================================================== */}
+      <div className="pointer-events-none absolute inset-0 z-10">
+        {SCATTER_VECTORS.map((_, i) => {
+          const photo = scatteredPrints[i] || null;
+          const isCulled =
+            photo?.answers &&
+            (getNoulYesProb(photo.answers.is_unintentionally_blurry) >= bookConfig.cullThreshold ||
+              getNoulYesProb(photo.answers.has_eyes_closed_or_awkward) >= bookConfig.cullThreshold);
+          return (
+            <button
+              key={`loose-${i}`}
+              ref={(el) => {
+                loosePrintRefs.current[i] = el;
+              }}
+              type="button"
+              onClick={() => photo && setInspectedPhotoId(photo.id)}
+              title={photo ? photo.name : 'Awaiting prints'}
+              className={`absolute left-[56%] top-[49%] w-28 sm:w-36 bg-[#FCFBF8] p-1.5 pb-3.5 rounded-[2px] border border-black/10 shadow-xl will-change-transform ${
+                photo ? 'cursor-pointer hover:border-[#23201D]' : 'cursor-default'
+              }`}
+              style={{ opacity: 0, pointerEvents: 'none' }}
+            >
+              <div
+                className={`relative w-full aspect-[4/5] rounded-[1px] overflow-hidden bg-[#E7E3DA] ${
+                  isCulled ? 'opacity-40' : ''
+                }`}
+              >
+                {photo ? (
+                  <>
+                    <img
+                      src={photo.dataUrl}
+                      alt={photo.name}
+                      loading="lazy"
+                      className="w-full h-full object-cover"
+                    />
+                    {photo.status === 'processing' && (
+                      <div className="absolute inset-0 bg-white/60 flex items-center justify-center">
+                        <RefreshCw className="w-4 h-4 animate-spin text-[#23201D]" />
+                      </div>
+                    )}
+                    {photo.status === 'done' && !isCulled && (
+                      <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#4A6B5D] ring-2 ring-white" />
+                    )}
+                  </>
+                ) : (
+                  <div className="w-full h-full bg-gradient-to-br from-[#ECE8DF] to-[#DCD6CA]" />
+                )}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ====================================================================
+          THE ONE EVOLVING BOOK OBJECT (CENTER-RIGHT HERO ON PINNED STAGE)
+         ==================================================================== */}
+      <div
+        ref={objectAnchorRef}
+        className="absolute left-[56%] sm:left-[58%] top-[48%] z-20 will-change-transform"
+        style={{ transformStyle: 'preserve-3d' }}
+      >
+        {/* Under-sheets (fanned cotton sheets that align tightly during Stage 3) */}
+        {SHEET_SEEDS.map((_, idx) => (
+          <div
+            key={`sheet-${idx}`}
+            ref={(el) => {
+              sheetRefs.current[idx] = el;
+            }}
+            className="pointer-events-none absolute -ml-[135px] sm:-ml-[160px] -mt-[175px] sm:-mt-[205px] w-[270px] sm:w-[320px] h-[350px] sm:h-[410px] rounded-[2px] border border-black/10 will-change-transform"
+            style={{
+              backgroundColor: '#F4F1EA',
+              backgroundImage: 'url(/atelier/paper-grain-tile.webp)',
+              backgroundSize: '300px 300px',
+              boxShadow: '10px 20px 36px rgba(25,22,18,0.16)',
+            }}
+          />
+        ))}
+
+        {/* Top Unbound Ribbed Cotton Sheet with Real Punched Holes & Cotton Thread (NB3 RGBA) */}
+        <div
+          ref={sheetTopRef}
+          className="pointer-events-none absolute -ml-[145px] sm:-ml-[172px] -mt-[185px] sm:-mt-[220px] w-[290px] sm:w-[344px] h-[370px] sm:h-[440px] will-change-transform"
+          style={{
+            transform: 'translate3d(0, 0, 12px)',
+            filter: 'drop-shadow(14px 24px 32px rgba(25,22,18,0.22))',
+          }}
+        >
+          <img
+            src="/atelier/ribbed-paper-binding.webp"
+            alt="Unbound ribbed cotton pages with loose cotton thread"
+            className="w-full h-full object-contain"
+          />
+        </div>
+
+        {/* Hardcover Editorial Book (Wraps over the aligned textblock as t -> 0.85+) */}
+        <div
+          ref={hardcoverRef}
+          className="absolute -ml-[145px] sm:-ml-[170px] -mt-[185px] sm:-mt-[212px] w-[290px] sm:w-[340px] h-[370px] sm:h-[425px] will-change-transform"
+          style={{ opacity: 0, pointerEvents: 'none' }}
+        >
+          {/* Thick White Page Block Edges */}
+          <div
+            className="pointer-events-none absolute top-[7px] bottom-[5px] -right-[11px] w-[12px] rounded-r-[3px] border-y border-r border-[#CFC9BE]"
+            style={{
+              background:
+                'repeating-linear-gradient(90deg, #FBF9F5 0px, #FBF9F5 1.5px, #E4DFD5 1.5px, #E4DFD5 3px)',
+              boxShadow: '6px 10px 18px rgba(24,18,12,0.22)',
+            }}
+          />
+          <div
+            className="pointer-events-none absolute left-[10px] right-[-8px] -bottom-[9px] h-[10px] rounded-b-[3px] border-x border-b border-[#CFC9BE]"
+            style={{
+              background:
+                'repeating-linear-gradient(180deg, #F6F3EC 0px, #F6F3EC 1.5px, #DFDAD0 1.5px, #DFDAD0 3px)',
+            }}
+          />
+          {renderEditorialHardcoverContent({
+            compact: true,
+            onOpen: () => enterFullScreen(0),
+          })}
+        </div>
+      </div>
+
+      {/* ====================================================================
+          TOP MINIMAL FLOATING BAR (BRAND + PROGRESS HAIRLINE + STUDIO SETTINGS)
+         ==================================================================== */}
+      <header className="fixed top-5 inset-x-5 sm:inset-x-7 z-30 pointer-events-none flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => glideToStage(0)}
+          className="pointer-events-auto inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FAF8F4]/85 backdrop-blur-md border border-black/10 shadow-xs hover:bg-white transition-colors"
+        >
+          <span
+            className="w-3.5 h-3.5 rounded-full ring-1 ring-black/15 transition-colors"
+            style={{ backgroundColor: activeBinding.coverBg }}
+          />
+          <span className="font-serif text-sm font-medium tracking-tight text-[#23201D]">Folio</span>
+        </button>
+
+        {/* Quiet Continuous Progress Hairline */}
+        <div className="hidden sm:flex items-center gap-3 px-4 py-1.5 rounded-full bg-[#FAF8F4]/80 backdrop-blur-md border border-black/10">
+          <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#6E685F]">
+            {STAGE_LABELS[activeStage]}
+          </span>
+          <div className="w-28 h-[2px] bg-black/10 rounded-full overflow-hidden">
+            <div
+              ref={progressBarRef}
+              className="h-full bg-[#23201D] origin-left"
+              style={{ transform: 'scaleX(0.02)' }}
+            />
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setStudioOpen(true)}
+          className="pointer-events-auto relative w-9 h-9 rounded-full bg-[#FAF8F4]/85 backdrop-blur-md hover:bg-white border border-black/10 shadow-xs flex items-center justify-center text-[#44403C] transition-colors"
+          aria-label="Studio settings"
+          title="Studio & API Settings"
+        >
+          <Sliders className="w-4 h-4" />
+          {debugLogs.length > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-600 text-white text-[9px] flex items-center justify-center font-semibold">
+              {debugLogs.length}
+            </span>
+          )}
+        </button>
+      </header>
+
+      {/* ====================================================================
+          RIGHT VERTICAL GATED STAGE RAIL
+         ==================================================================== */}
+      <nav className="hidden sm:flex fixed right-6 top-1/2 -translate-y-1/2 z-30 flex-col items-end gap-4">
+        {STAGE_LABELS.map((label, idx) => {
+          const isUnlocked = idx <= unlockedStage;
+          const isActive = idx === activeStage;
+          return (
+            <button
+              key={label}
+              type="button"
+              disabled={!isUnlocked}
+              onClick={() => isUnlocked && glideToStage(idx)}
+              className={`flex items-center gap-2.5 font-mono text-[10px] tracking-[0.18em] uppercase transition-all ${
+                isActive
+                  ? 'text-[#23201D] font-semibold'
+                  : isUnlocked
+                  ? 'text-[#23201D]/60 hover:text-[#23201D]'
+                  : 'text-[#23201D]/25 cursor-not-allowed'
+              }`}
+            >
+              <span>{label}</span>
+              <span
+                className={`w-2 h-2 rounded-full border border-current transition-transform ${
+                  isActive ? 'bg-[#23201D] scale-125' : ''
+                }`}
+              />
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* ====================================================================
+          ORBITING EDITORIAL UI PANEL (BOTTOM-LEFT — NEVER INSIDE THE BOOK)
+         ==================================================================== */}
+      <aside className="fixed left-4 right-4 sm:right-auto sm:left-7 bottom-6 sm:bottom-8 z-30 sm:w-[375px] bg-[#FCFBF8]/88 backdrop-blur-xl border border-black/10 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4">
+        {activeStage === 0 && (
+          <>
+            <div className="space-y-1">
+              <div className="font-mono text-[10px] tracking-[0.22em] uppercase text-[#8A837A]">
+                Stage 01 · Unbound Sheets
+              </div>
+              <h1 className="font-serif text-2xl font-normal leading-tight text-[#23201D]">
+                Describe the moment.
+              </h1>
+            </div>
+
+            <div className="space-y-3">
+              <input
+                type="text"
+                value={storyTitle}
+                onChange={(e) => setStoryTitle(e.target.value)}
+                aria-label="Book title"
+                placeholder="Book title..."
+                className="w-full bg-transparent border-b border-black/20 focus:border-[#23201D] py-1.5 font-serif text-lg text-[#23201D] focus:outline-none transition-colors"
+              />
+
+              {/* Quick Presets */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {Object.values(LAYER_2_PRESETS).map((preset) => {
+                  const active = activePresetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleSelectPreset(preset.id)}
+                      className={`px-3 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                        active
+                          ? 'bg-[#23201D] text-[#FAF8F4] border-[#23201D]'
+                          : 'bg-white/70 text-[#5C574F] border-black/12 hover:border-[#23201D]'
+                      }`}
+                    >
+                      {preset.id === 'everyday' ? 'Everyday Week' : preset.name}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Optional Custom Story Prompt */}
+              <div className="flex items-center gap-1.5 border-b border-black/12 focus-within:border-[#23201D] pb-1">
+                <input
+                  type="text"
+                  value={storyPrompt}
+                  onChange={(e) => setStoryPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && storyPrompt.trim()) handleGenerateLayer2();
+                  }}
+                  placeholder="Or describe any custom story..."
+                  className="flex-1 min-w-0 bg-transparent text-xs text-[#23201D] placeholder:text-[#9A9389] focus:outline-none py-1"
+                />
+                <button
+                  type="button"
+                  onClick={handleGenerateLayer2}
+                  disabled={isGeneratingSchema || !storyPrompt.trim()}
+                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#23201D] disabled:opacity-25 text-white text-[10px] font-mono uppercase tracking-wider"
+                >
+                  {isGeneratingSchema ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                  <span>Shape</span>
+                </button>
+              </div>
+
+              {/* Collapsible Quiet Chapter Emphasis + Cloth Swatches */}
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setChaptersExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-[#6E685F] hover:text-[#23201D]"
+                >
+                  <span>{storyChaptersList.length} Chapters</span>
+                  {chaptersExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                </button>
+
+                <div className="flex items-center gap-1.5">
+                  {BOOK_BINDINGS.map((b) => {
+                    const selected = b.id === bookBindingId;
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => setBookBindingId(b.id)}
+                        title={b.name}
+                        className={`w-4 h-4 rounded-full transition-all ${
+                          selected ? 'ring-2 ring-offset-2 ring-offset-[#FCFBF8] ring-[#23201D] scale-110' : 'opacity-75 hover:opacity-100'
+                        }`}
+                        style={{ backgroundColor: b.coverBg, border: '1px solid rgba(0,0,0,0.14)' }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
+              {chaptersExpanded && (
+                <div
+                  data-scrollable="true"
+                  className="max-h-36 overflow-y-auto pr-1 space-y-1 border-t border-black/8 pt-2"
+                >
+                  {storyChaptersList.map((ch, idx) => {
+                    const level = chapterWeights[ch.key] ?? 2;
+                    return (
+                      <button
+                        key={ch.key}
+                        type="button"
+                        onClick={() => cycleChapterWeight(ch.key)}
+                        className="w-full flex items-center justify-between py-1 text-xs"
+                      >
+                        <span className="flex items-baseline gap-2 min-w-0">
+                          <span className="font-mono text-[10px] text-[#9E978D]">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <span className="font-serif capitalize truncate text-[#2C2824]">{ch.label}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 shrink-0">
+                          {[1, 2, 3].map((dot) => (
+                            <span
+                              key={dot}
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                dot <= level ? (level === 3 ? 'bg-[#B86B4B]' : 'bg-[#6E685F]') : 'bg-[#DDD7CC]'
+                              }`}
+                            />
+                          ))}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={!storyTitle.trim()}
+              onClick={() => {
+                setGateHint('Drop photos onto the desk or load sample prints');
+                glideToStage(1, 1);
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-full bg-[#23201D] hover:bg-[#38332E] disabled:opacity-35 text-[#FAF8F4] text-xs font-medium transition-colors"
+            >
+              <span>Continue to Loose Prints</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </>
+        )}
+
+        {activeStage === 1 && (
+          <>
+            <div className="space-y-1">
+              <div className="font-mono text-[10px] tracking-[0.22em] uppercase text-[#8A837A]">
+                Stage 02 · Loose Prints
+              </div>
+              <h2 className="font-serif text-2xl font-normal leading-tight text-[#23201D]">
+                {photos.length === 0 ? 'Scatter your photos.' : `${photos.length} prints on the desk.`}
+              </h2>
+              <p className="text-xs text-[#6E685F] leading-relaxed">
+                Drop a folder anywhere on the studio table—or load sample prints—to watch them gather around the sheets.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-full bg-[#23201D] hover:bg-[#38332E] text-white text-xs font-medium transition-colors"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>{photos.length === 0 ? 'Add Photos' : 'Add More'}</span>
+              </button>
+
+              {photos.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={handleLoadSamples}
+                  className="inline-flex items-center gap-1.5 py-2.5 px-4 rounded-full bg-[#EFECE5] hover:bg-[#E5E0D6] text-[#23201D] text-xs font-medium transition-colors"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-[#B86B4B]" />
+                  <span>Samples</span>
+                </button>
+              ) : (
+                <>
                   <button
                     type="button"
-                    onClick={() => scrollToAct(item.id)}
-                    className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all ${
-                      active
-                        ? 'bg-[#23201D] text-[#FAF8F4]'
-                        : 'text-[#6E685F] hover:text-[#23201D]'
-                    }`}
+                    onClick={() => setPrintTrayOpen(true)}
+                    className="inline-flex items-center gap-1.5 py-2.5 px-3.5 rounded-full bg-[#EFECE5] hover:bg-[#E5E0D6] text-[#23201D] text-xs font-medium transition-colors"
                   >
-                    <span>{item.label}</span>
-                    {item.count ? (
-                      <span className={`text-[10px] font-mono ${active ? 'opacity-70' : 'text-[#9E978D]'}`}>
-                        {item.count}
-                      </span>
-                    ) : null}
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>All ({photos.length})</span>
                   </button>
-                </React.Fragment>
-              );
-            })}
-          </nav>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhotos([]);
+                      setVisiblePhotoCount(36);
+                    }}
+                    title="Clear prints"
+                    className="w-9 h-9 rounded-full bg-[#EFECE5] hover:bg-red-50 hover:text-red-600 flex items-center justify-center text-[#6E685F]"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
 
-          {/* Unobtrusive Studio Settings Icon */}
-          <button
-            type="button"
-            onClick={() => setStudioOpen(true)}
-            className="pointer-events-auto relative w-9 h-9 rounded-full bg-[#FAF8F4]/85 backdrop-blur-md hover:bg-white border border-black/10 shadow-xs flex items-center justify-center text-[#44403C] transition-colors shrink-0"
-            aria-label="Studio settings"
-            title="Studio & API Settings"
-          >
-            <Sliders className="w-4 h-4" />
-            {debugLogs.length > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-600 text-white text-[9px] flex items-center justify-center font-semibold">
-                {debugLogs.length}
-              </span>
+            {photos.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGateHint('Choose spread count & layouts, then Bind Book');
+                  glideToStage(2, 2);
+                }}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-full bg-[#B86B4B] hover:bg-[#A25B3E] text-white text-xs font-medium transition-colors"
+              >
+                <span>Continue to Binding</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
             )}
-          </button>
-        </div>
-      </header>
+          </>
+        )}
+
+        {activeStage === 2 && (
+          <>
+            <div className="space-y-1">
+              <div className="font-mono text-[10px] tracking-[0.22em] uppercase text-[#8A837A]">
+                Stage 03 · Folding &amp; Binding
+              </div>
+              <h2 className="font-serif text-2xl font-normal leading-tight text-[#23201D]">
+                Stitch &amp; wrap in cloth.
+              </h2>
+              <p className="text-xs text-[#6E685F] leading-relaxed">
+                Curated moments lift into the pages as the {activeBinding.name.toLowerCase()} hardcover wraps around them.
+              </p>
+            </div>
+
+            {/* Compact Spread Count + Layout Glyphs */}
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="inline-flex items-center rounded-full bg-[#EFECE5] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => updateTargetSpreads(bookConfig.targetSpreads - 2)}
+                  className="w-7 h-7 rounded-full hover:bg-white flex items-center justify-center text-[#23201D]"
+                  aria-label="Fewer spreads"
+                >
+                  <Minus className="w-3 h-3" />
+                </button>
+                <span className="px-2 font-mono text-[11px]">{bookConfig.targetSpreads} sp</span>
+                <button
+                  type="button"
+                  onClick={() => updateTargetSpreads(bookConfig.targetSpreads + 2)}
+                  className="w-7 h-7 rounded-full hover:bg-white flex items-center justify-center text-[#23201D]"
+                  aria-label="More spreads"
+                >
+                  <Plus className="w-3 h-3" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1">
+                {[
+                  { key: 'twoPageSpread', label: 'Panoramic' },
+                  { key: 'fullPage', label: 'Full Page' },
+                  { key: 'twoUp', label: 'Diptych' },
+                  { key: 'fourUp', label: '4-Grid' },
+                ].map((tpl) => {
+                  const active = bookConfig.templates[tpl.key];
+                  return (
+                    <button
+                      key={tpl.key}
+                      type="button"
+                      onClick={() =>
+                        setBookConfig((c) => ({
+                          ...c,
+                          templates: { ...c.templates, [tpl.key]: !c.templates[tpl.key] },
+                        }))
+                      }
+                      title={tpl.label}
+                      className={`h-7 px-2 rounded-full border flex items-center justify-center transition-all ${
+                        active
+                          ? 'bg-[#23201D] text-[#FAF8F4] border-[#23201D]'
+                          : 'bg-transparent text-[#A49D93] border-[#E0DBD1] hover:text-[#23201D]'
+                      }`}
+                    >
+                      {renderLayoutGlyph(tpl.key)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {isClassifying && (
+              <div className="w-full h-1 bg-black/10 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#1B3F8B] transition-all duration-300"
+                  style={{
+                    width: `${classifyProgress.total ? (classifyProgress.done / classifyProgress.total) * 100 : 0}%`,
+                  }}
+                />
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={isClassifying || photos.length === 0}
+              onClick={handleRunClassification}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-full text-white text-xs font-medium transition-colors shadow-xs disabled:opacity-35"
+              style={{ backgroundColor: activeBinding.coverBg }}
+            >
+              {isClassifying ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>
+                    Binding {classifyProgress.done} / {classifyProgress.total}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>{compiledBook.spreads.length > 0 ? 'Re-Bind Editorial Book' : 'Bind Editorial Book'}</span>
+                </>
+              )}
+            </button>
+          </>
+        )}
+
+        {activeStage === 3 && (
+          <>
+            <div className="space-y-1">
+              <div className="font-mono text-[10px] tracking-[0.22em] uppercase text-[#8A837A]">
+                Stage 04 · Sunlit Coffee Table
+              </div>
+              <h2 className="font-serif text-2xl font-normal leading-tight text-[#23201D]">
+                {storyTitle || 'Untitled'}
+              </h2>
+              <p className="text-xs text-[#6E685F] leading-relaxed">
+                {compiledBook.spreads.length} spreads · {compiledBook.stats.placedPhotos} curated plates. Click the resting book to open full screen, or scroll back to revisit the craft.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => enterFullScreen(0)}
+                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-full text-white text-xs font-medium shadow-xs transition-transform hover:-translate-y-0.5"
+                style={{ backgroundColor: activeBinding.coverBg }}
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>Open Book Full Screen</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportJSON}
+                title="Export JSON"
+                className="w-10 h-10 rounded-full bg-[#EFECE5] hover:bg-[#E5E0D6] text-[#23201D] flex items-center justify-center transition-colors"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+            </div>
+          </>
+        )}
+      </aside>
+
+      {/* Subtle Bottom-Right Gate Status Hint */}
+      <div className="hidden md:block fixed bottom-6 right-6 z-30 font-mono text-[10px] text-[#23201D]/60 bg-[#FAF8F4]/75 backdrop-blur-md border border-black/8 px-3 py-1.5 rounded-full">
+        {gateHint}
+      </div>
 
       {/* Subtle Toast */}
       {toast && (
@@ -2988,722 +3621,6 @@ export default function App() {
           <span>{toast.message}</span>
         </div>
       )}
-
-      {/* ====================================================================
-          ACT I: UNBOUND PAGES ON RAW CONCRETE & MATTE PLASTER (REFERENCE 1)
-         ==================================================================== */}
-      <section
-        id="act-unbound"
-        ref={actUnboundRef}
-        className="relative min-h-screen w-full flex flex-col items-center justify-center pt-20 pb-14 px-4 sm:px-6 overflow-hidden"
-      >
-        {/* Background Depth Plane: Raw Concrete & Gessoed Plaster Board */}
-        <div
-          className="parallax-layer pointer-events-none absolute -inset-12 bg-cover bg-center will-change-transform"
-          style={{
-            backgroundImage: 'url(/atelier/concrete-plaster-bg.webp)',
-            transform: 'translate3d(calc(var(--mx) * -6px), calc(var(--p1) * -44px + var(--my) * -6px), 0) scale(1.06)',
-          }}
-        />
-
-        {/* Soft Bottom Bridge Into Act II's Matte White Studio Table */}
-        <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-32 z-10"
-          style={{
-            background: 'linear-gradient(to bottom, rgba(242,241,236,0) 0%, rgba(242,241,236,0.92) 100%)',
-          }}
-        />
-
-        {/* Foreground Plane: Unbound Ribbed Cotton Sheet With Punched Holes & Loose Cotton Thread */}
-        <div
-          className="parallax-layer relative z-20 w-full mx-auto will-change-transform"
-          style={{
-            maxWidth: 'min(520px, max(340px, calc((100vh - 116px) * 0.78)))',
-            transform: 'translate3d(calc(var(--mx) * 8px), calc(var(--p1) * 18px + var(--my) * 6px), 0)',
-          }}
-        >
-          <div
-            className="relative w-full aspect-[630/807] select-none"
-            style={{
-              filter: 'drop-shadow(12px 24px 32px rgba(25,24,22,0.22))',
-            }}
-          >
-            {/* Native RGBA Ribbed Cotton Paper & Loose Cotton Binding Thread */}
-            <img
-              src="/atelier/ribbed-paper-binding.webp"
-              alt="Unbound ribbed cotton paper with loose cotton thread"
-              className="pointer-events-none absolute inset-0 w-full h-full object-contain"
-            />
-
-            {/* Live Editorial Colophon / Instruction Sheet Printed Directly on the Ribbed Paper */}
-            <div className="relative z-10 h-full flex flex-col justify-between pl-[21%] pr-[10%] pt-[9%] pb-[10%]">
-              {/* Top Quiet Typewriter Heading */}
-              <div className="text-center space-y-2">
-                <div className="font-mono text-[10px] tracking-[0.24em] uppercase text-[#7B766E]">
-                  &ldquo;Instruction&rdquo;
-                </div>
-                <input
-                  type="text"
-                  value={storyTitle}
-                  onChange={(e) => setStoryTitle(e.target.value)}
-                  aria-label="Book title"
-                  placeholder="Untitled Story"
-                  className="w-full bg-transparent text-center font-serif text-2xl sm:text-3xl text-[#23201D] tracking-tight focus:outline-none border-b border-transparent focus:border-[#23201D]/25 pb-1 transition-colors"
-                />
-              </div>
-
-              {/* Middle: Story Presets, Custom Story Line & Chapter Emphasis Colophon */}
-              <div className="space-y-4 my-auto py-3">
-                {/* Quiet Preset Selector */}
-                <div className="flex items-center justify-center gap-2 flex-wrap">
-                  {Object.values(LAYER_2_PRESETS).map((preset) => {
-                    const active = activePresetId === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => handleSelectPreset(preset.id)}
-                        className={`px-3 py-1 rounded-full text-[11px] font-mono tracking-wide transition-all border ${
-                          active
-                            ? 'bg-[#23201D] text-[#FAF8F4] border-[#23201D]'
-                            : 'bg-white/50 text-[#5C574F] border-[#D6D0C5] hover:border-[#23201D]'
-                        }`}
-                      >
-                        {preset.id === 'everyday' ? 'Everyday Week' : preset.name}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Custom Story Prompt Line */}
-                <div className="flex items-center gap-1.5 border-b border-[#CFC9BE] focus-within:border-[#23201D] transition-colors pb-1">
-                  <input
-                    type="text"
-                    value={storyPrompt}
-                    onChange={(e) => setStoryPrompt(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && storyPrompt.trim()) {
-                        handleGenerateLayer2();
-                      }
-                    }}
-                    placeholder="Or describe any story thread..."
-                    className="flex-1 min-w-0 bg-transparent text-xs text-[#23201D] placeholder:text-[#9A9389] focus:outline-none py-1"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleGenerateLayer2}
-                    disabled={isGeneratingSchema || !storyPrompt.trim()}
-                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#23201D] hover:bg-[#3A3530] disabled:opacity-25 text-[#FAF8F4] text-[10px] font-mono uppercase tracking-wider transition-colors"
-                  >
-                    {isGeneratingSchema ? (
-                      <RefreshCw className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <Sparkles className="w-3 h-3" />
-                    )}
-                    <span>Shape</span>
-                  </button>
-                </div>
-
-                {/* Printed Chapter Colophon (tap any line to adjust emphasis) */}
-                <div className="space-y-1 pt-1">
-                  {storyChaptersList.map((ch, idx) => {
-                    const level = chapterWeights[ch.key] ?? 2;
-                    return (
-                      <button
-                        key={ch.key}
-                        type="button"
-                        onClick={() => cycleChapterWeight(ch.key)}
-                        title={level === 3 ? 'Featured' : level === 1 ? 'Brief' : 'Balanced'}
-                        className="w-full flex items-center justify-between py-1 border-b border-dashed border-[#DCD6CA] last:border-b-0 text-xs group"
-                      >
-                        <span className="flex items-baseline gap-2.5 min-w-0">
-                          <span className="font-mono text-[10px] text-[#9E978D]">
-                            {String(idx + 1).padStart(2, '0')}
-                          </span>
-                          <span
-                            className={`font-serif capitalize truncate transition-colors ${
-                              level === 3
-                                ? 'text-[#B86B4B] font-medium'
-                                : level === 1
-                                ? 'text-[#9E978D]'
-                                : 'text-[#2C2824]'
-                            }`}
-                          >
-                            {ch.label}
-                          </span>
-                        </span>
-                        <span className="inline-flex items-center gap-1 shrink-0 pl-2">
-                          {[1, 2, 3].map((dot) => (
-                            <span
-                              key={dot}
-                              className={`w-1.5 h-1.5 rounded-full transition-colors ${
-                                dot <= level
-                                  ? level === 3
-                                    ? 'bg-[#B86B4B]'
-                                    : 'bg-[#6E685F]'
-                                  : 'bg-[#DDD7CC]'
-                              }`}
-                            />
-                          ))}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Bottom: Cloth Swatch Chips + Scroll Forward Cue */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#DCD6CA]">
-                  <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-[#8A847C]">
-                    Cloth · {activeBinding.name}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {BOOK_BINDINGS.map((b) => {
-                      const selected = b.id === bookBindingId;
-                      return (
-                        <button
-                          key={b.id}
-                          type="button"
-                          onClick={() => setBookBindingId(b.id)}
-                          aria-label={b.name}
-                          title={b.name}
-                          className={`w-5 h-5 rounded-full transition-all ${
-                            selected
-                              ? 'ring-2 ring-offset-2 ring-offset-[#F4F1EA] ring-[#23201D] scale-110'
-                              : 'opacity-80 hover:opacity-100 hover:scale-105'
-                          }`}
-                          style={{ backgroundColor: b.coverBg, border: '1px solid rgba(0,0,0,0.14)' }}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => scrollToAct('prototype')}
-                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-full bg-[#23201D] hover:bg-[#3A3530] text-[#FAF8F4] text-xs font-medium tracking-wide transition-colors"
-                >
-                  <span>Lay Out Loose Prints</span>
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ====================================================================
-          ACT II: WORKING PROTOTYPE OVER LOOSE SINGLE PRINTS (REFERENCE 2)
-         ==================================================================== */}
-      <section
-        id="act-prototype"
-        ref={actPrototypeRef}
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!isDragActive) setIsDragActive(true);
-        }}
-        onDragLeave={(e) => {
-          if (e.currentTarget === e.target) setIsDragActive(false);
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          setIsDragActive(false);
-          handleFileUpload(e.dataTransfer.files);
-        }}
-        className="relative min-h-[110vh] w-full flex flex-col items-center justify-center py-28 px-4 sm:px-6 overflow-hidden"
-      >
-        {/* Background Depth Plane: Clean Matte White Daylight Studio Desk */}
-        <div
-          className="parallax-layer pointer-events-none absolute -inset-12 bg-cover bg-center will-change-transform"
-          style={{
-            backgroundImage: 'url(/atelier/studio-table-surface.webp)',
-            transform: 'translate3d(calc(var(--mx) * -4px), calc(var(--p2) * -32px + var(--my) * -4px), 0) scale(1.05)',
-          }}
-        />
-
-        {/* Mid-Background Depth Plane: Scattered Loose Single Matte Photo Prints */}
-        <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
-          {photos.length === 0
-            ? LOOSE_PRINT_SLOTS.slice(0, 8).map((slot, i) => (
-                <div
-                  key={`empty-${i}`}
-                  className="parallax-layer hidden md:block absolute bg-white p-2 pb-4 rounded-[2px] border border-[#E5E1D8] will-change-transform"
-                  style={{
-                    left: slot.left,
-                    top: slot.top,
-                    width: `${slot.w}px`,
-                    boxShadow: '0 14px 28px -10px rgba(30,27,24,0.16)',
-                    transform: `translate3d(calc(var(--mx) * ${Math.round(slot.depth * 14)}px), calc(var(--p2) * ${Math.round(
-                      slot.depth * -65
-                    )}px + var(--my) * ${Math.round(slot.depth * 10)}px), 0) rotate(${slot.rot}deg)`,
-                  }}
-                >
-                  <div
-                    className="w-full bg-[#ECE9E2]/80 rounded-[1px]"
-                    style={{ aspectRatio: slot.aspect }}
-                  />
-                </div>
-              ))
-            : scatteredPrints.map((photo, i) => {
-                const slot = LOOSE_PRINT_SLOTS[i % LOOSE_PRINT_SLOTS.length];
-                const isCulled =
-                  photo.answers &&
-                  (getNoulYesProb(photo.answers.is_unintentionally_blurry) >= bookConfig.cullThreshold ||
-                    getNoulYesProb(photo.answers.has_eyes_closed_or_awkward) >= bookConfig.cullThreshold);
-                return (
-                  <button
-                    key={photo.id}
-                    type="button"
-                    onClick={() => setInspectedPhotoId(photo.id)}
-                    title={photo.name}
-                    className={`parallax-layer pointer-events-auto hidden md:block absolute bg-white p-1.5 pb-3 rounded-[2px] border border-[#E4E0D7] hover:border-[#23201D] hover:z-30 transition-opacity will-change-transform ${
-                      isCulled ? 'opacity-35' : 'opacity-95 hover:opacity-100'
-                    }`}
-                    style={{
-                      left: slot.left,
-                      top: slot.top,
-                      width: `${slot.w}px`,
-                      boxShadow: '0 16px 32px -10px rgba(24,22,20,0.26)',
-                      transform: `translate3d(calc(var(--mx) * ${Math.round(slot.depth * 16)}px), calc(var(--p2) * ${Math.round(
-                        slot.depth * -72
-                      )}px + var(--my) * ${Math.round(slot.depth * 12)}px), 0) rotate(${slot.rot}deg)`,
-                    }}
-                  >
-                    <div
-                      className="relative w-full overflow-hidden bg-[#ECE9E2] rounded-[1px]"
-                      style={{ aspectRatio: slot.aspect }}
-                    >
-                      <img
-                        src={photo.dataUrl}
-                        alt={photo.name}
-                        loading="lazy"
-                        className="w-full h-full object-cover"
-                      />
-                      {photo.status === 'processing' && (
-                        <div className="absolute inset-0 bg-white/60 flex items-center justify-center">
-                          <RefreshCw className="w-4 h-4 animate-spin text-[#23201D]" />
-                        </div>
-                      )}
-                      {photo.status === 'done' && !isCulled && (
-                        <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#4A6B5D] ring-2 ring-white" />
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-        </div>
-
-        {/* Soft Bottom Bridge Into Act III's Warm Sunlit Coffee Table */}
-        <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-32 z-10"
-          style={{
-            background: 'linear-gradient(to bottom, rgba(203,191,173,0) 0%, rgba(186,171,150,0.65) 100%)',
-          }}
-        />
-
-        {/* Foreground Plane: Floating Open Saddle-Stitched Paper Prototype */}
-        <div
-          className="parallax-layer relative z-20 w-full max-w-4xl mx-auto space-y-5 will-change-transform"
-          style={{
-            transform: 'translate3d(calc(var(--mx) * -6px), calc(var(--p2) * 20px + var(--my) * -5px), 0)',
-          }}
-        >
-          {/* Quiet Workbench Bar Floating Above Prototype */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white/85 backdrop-blur-md border border-black/10 rounded-full px-3 sm:px-4 py-2 shadow-xs">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#23201D] hover:bg-[#3A3530] text-white text-xs font-medium transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Prints</span>
-              </button>
-
-              {photos.length === 0 ? (
-                <button
-                  type="button"
-                  onClick={handleLoadSamples}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F5F2EC] hover:bg-[#EAE5DC] text-[#23201D] text-xs font-medium transition-colors"
-                >
-                  <ImageIcon className="w-3.5 h-3.5 text-[#B86B4B]" />
-                  <span>Use Samples</span>
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setPrintTrayOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F2EC] hover:bg-[#EAE5DC] text-[#23201D] text-xs font-medium transition-colors"
-                  >
-                    <Layers className="w-3.5 h-3.5 text-[#6E685F]" />
-                    <span>All Prints ({photos.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPhotos([]);
-                      setVisiblePhotoCount(36);
-                    }}
-                    aria-label="Clear prints"
-                    title="Clear prints"
-                    className="w-8 h-8 rounded-full hover:bg-red-50 hover:text-red-600 flex items-center justify-center text-[#7A746B] transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              )}
-            </div>
-
-            {/* Bind / Re-Bind Action + Spread Stepper Once Bound */}
-            <div className="flex items-center gap-2">
-              {compiledBook.spreads.length > 0 && (
-                <div className="hidden sm:inline-flex items-center rounded-full bg-[#F5F2EC] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => updateTargetSpreads(bookConfig.targetSpreads - 2)}
-                    className="w-6 h-6 rounded-full hover:bg-white flex items-center justify-center text-[#23201D]"
-                    aria-label="Fewer spreads"
-                  >
-                    <Minus className="w-3 h-3" />
-                  </button>
-                  <span className="px-2 font-mono text-[11px] text-[#23201D]">
-                    {bookConfig.targetSpreads} sp
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => updateTargetSpreads(bookConfig.targetSpreads + 2)}
-                    className="w-6 h-6 rounded-full hover:bg-white flex items-center justify-center text-[#23201D]"
-                    aria-label="More spreads"
-                  >
-                    <Plus className="w-3 h-3" />
-                  </button>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => handleRunClassification({ scrollToTableOnFinish: true })}
-                disabled={isClassifying || photos.length === 0}
-                className="inline-flex items-center gap-2 px-4 sm:px-5 py-1.5 rounded-full bg-[#B86B4B] hover:bg-[#A25B3E] disabled:opacity-35 text-white text-xs font-medium transition-colors shadow-xs"
-              >
-                {isClassifying ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>
-                      {classifyProgress.done} / {classifyProgress.total}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <BookOpen className="w-3.5 h-3.5" />
-                    <span>{compiledBook.spreads.length > 0 ? 'Re-Bind Book' : 'Bind Book'}</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Binding Thread Progress Line */}
-          {isClassifying && (
-            <div className="w-full h-1 bg-black/10 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-[#B86B4B] transition-all duration-300"
-                style={{
-                  width: `${classifyProgress.total ? (classifyProgress.done / classifyProgress.total) * 100 : 0}%`,
-                }}
-              />
-            </div>
-          )}
-
-          {/* Open Prototype Sheet (Before Binding: Tactile Drop Surface | After Binding: Live Working Spread) */}
-          {compiledBook.spreads.length === 0 ? (
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className={`relative w-full aspect-[16/10] bg-[#FCFBF8] rounded-[4px] border transition-all cursor-pointer overflow-hidden flex ${
-                isDragActive ? 'border-[#B86B4B] scale-[1.01]' : 'border-[#DDD8CE]'
-              }`}
-              style={{
-                boxShadow: '0 32px 64px -18px rgba(28,24,20,0.3), 0 8px 20px -8px rgba(28,24,20,0.14)',
-              }}
-            >
-              {/* Archival Paper Grain */}
-              <div
-                className="pointer-events-none absolute inset-0 opacity-40 mix-blend-multiply"
-                style={{
-                  backgroundImage: 'url(/atelier/paper-grain-tile.webp)',
-                  backgroundSize: '360px 360px',
-                }}
-              />
-
-              {/* Center Crease & Saddle Stitch */}
-              <div
-                className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-10 z-10"
-                style={{
-                  background:
-                    'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.06) 45%, rgba(0,0,0,0.16) 50%, rgba(0,0,0,0.06) 55%, rgba(0,0,0,0) 100%)',
-                }}
-              />
-              <div className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 flex flex-col justify-evenly py-10 z-20">
-                {[0, 1, 2].map((s) => (
-                  <span key={s} className="w-[2px] h-5 rounded-full bg-[#B7AFA3]/80" />
-                ))}
-              </div>
-
-              {/* Left Prototype Page */}
-              <div className="relative z-10 w-1/2 h-full p-6 sm:p-10 flex flex-col justify-between">
-                <div className="font-mono text-[10px] tracking-[0.2em] uppercase text-[#8A847C]">
-                  02 · Working Prototype
-                </div>
-                <div className="space-y-2.5 max-w-xs">
-                  <div className="w-11 h-11 rounded-full bg-[#F5F2EC] flex items-center justify-center mb-3">
-                    <Upload className="w-4 h-4 text-[#B86B4B]" />
-                  </div>
-                  <h3 className="font-serif text-xl sm:text-2xl text-[#23201D] leading-snug">
-                    {photos.length === 0
-                      ? 'Drop loose photos onto the desk'
-                      : `${photos.length} prints scattered on the desk`}
-                  </h3>
-                  <p className="text-xs text-[#7A746B] leading-relaxed">
-                    {photos.length === 0
-                      ? 'Click anywhere on this prototype or drag a folder of photos. We will scatter them around the table and bind the best moments.'
-                      : 'Click Bind Book above to score, sequence chronologically, and stitch your working spreads.'}
-                  </p>
-                </div>
-                <div className="font-serif italic text-xs text-[#9E978D]">{storyTitle || 'Untitled'}</div>
-              </div>
-
-              {/* Right Prototype Page */}
-              <div className="relative z-10 w-1/2 h-full p-6 sm:p-10 flex flex-col items-center justify-center">
-                {photos.length > 0 ? (
-                  <div className="w-full max-w-[230px] aspect-[4/5] p-2 bg-white border border-[#23201D]/15 shadow-xs">
-                    <img
-                      src={photos[0].dataUrl}
-                      alt={photos[0].name}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                ) : (
-                  <div className="w-full max-w-[220px] aspect-[4/5] border border-dashed border-[#CFC8BC] flex flex-col items-center justify-center text-center p-5 space-y-2">
-                    <span className="font-serif italic text-sm text-[#8A847C]">Plate 01</span>
-                    <span className="font-mono text-[10px] text-[#ABA499] uppercase tracking-widest">
-                      Awaiting Prints
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="relative">
-                {renderSpreadCanvas(compiledBook.spreads[activeSpreadIdxSafe], activeSpreadIdxSafe, {
-                  interactive: true,
-                  prototypeStyle: true,
-                })}
-              </div>
-
-              {/* Prototype Controls: Chapter Ribbons, Layout Toggles & Scroll to Table */}
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-white/85 backdrop-blur-md border border-black/10 rounded-full px-3.5 py-2 shadow-xs">
-                <div className="flex items-center gap-1.5 overflow-x-auto max-w-full">
-                  {compiledBook.chapterSummary.map((ch) => {
-                    const firstIdx = compiledBook.spreads.findIndex((s) => s.chapter === ch.key);
-                    const isCurrent = compiledBook.spreads[activeSpreadIdxSafe]?.chapter === ch.key;
-                    return (
-                      <div
-                        key={ch.key}
-                        className={`shrink-0 inline-flex items-center rounded-full text-xs transition-all ${
-                          isCurrent
-                            ? 'bg-[#B86B4B] text-white pl-3 pr-1 py-0.5 gap-1.5'
-                            : 'text-[#6E685F] hover:text-[#23201D] hover:bg-[#EFECE5]'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => firstIdx >= 0 && setCurrentSpreadIdx(firstIdx)}
-                          className={`capitalize ${isCurrent ? 'py-0.5' : 'px-2.5 py-1'}`}
-                        >
-                          {ch.label}
-                        </button>
-                        {isCurrent && (
-                          <span className="inline-flex items-center gap-0.5 bg-black/15 rounded-full px-1 py-0.5">
-                            <button
-                              type="button"
-                              disabled={ch.spreadsCount <= 1}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                adjustChapterSpreads(ch.key, -1);
-                              }}
-                              className="w-4 h-4 rounded-full hover:bg-white/20 disabled:opacity-30 flex items-center justify-center"
-                            >
-                              <Minus className="w-2.5 h-2.5" />
-                            </button>
-                            <span className="font-mono text-[10px] px-0.5">{ch.spreadsCount}</span>
-                            <button
-                              type="button"
-                              disabled={ch.spreadsCount >= ch.totalPhotos}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                adjustChapterSpreads(ch.key, 1);
-                              }}
-                              className="w-4 h-4 rounded-full hover:bg-white/20 disabled:opacity-30 flex items-center justify-center"
-                            >
-                              <Plus className="w-2.5 h-2.5" />
-                            </button>
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  {[
-                    { key: 'twoPageSpread', label: 'Panoramic' },
-                    { key: 'fullPage', label: 'Full Page' },
-                    { key: 'twoUp', label: 'Diptych' },
-                    { key: 'fourUp', label: '4-Grid' },
-                  ].map((tpl) => {
-                    const active = bookConfig.templates[tpl.key];
-                    return (
-                      <button
-                        key={tpl.key}
-                        type="button"
-                        onClick={() =>
-                          setBookConfig((c) => ({
-                            ...c,
-                            templates: { ...c.templates, [tpl.key]: !c.templates[tpl.key] },
-                          }))
-                        }
-                        title={tpl.label}
-                        className={`h-7 px-2 rounded-full border flex items-center justify-center transition-all ${
-                          active
-                            ? 'bg-[#23201D] text-[#FAF8F4] border-[#23201D]'
-                            : 'bg-transparent text-[#A49D93] border-[#E6E1D8] hover:text-[#23201D]'
-                        }`}
-                      >
-                        {renderLayoutGlyph(tpl.key)}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => scrollToAct('table')}
-                    className="ml-1 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#23201D] text-white text-xs font-medium"
-                  >
-                    <span>See on Table</span>
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* ====================================================================
-          ACT III: FINISHED EDITORIAL COFFEE TABLE BOOK IN GOLDEN SUNLIGHT (REF 3)
-         ==================================================================== */}
-      <section
-        id="act-table"
-        ref={actTableRef}
-        className="relative min-h-screen w-full flex flex-col items-center justify-center py-28 px-4 sm:px-6 overflow-hidden"
-      >
-        {/* Background Depth Plane: Sunlit Taupe Stone Architectural Coffee Table */}
-        <div
-          className="parallax-layer pointer-events-none absolute -inset-12 bg-cover bg-center will-change-transform"
-          style={{
-            backgroundImage: 'url(/atelier/coffee-table-bg.webp)',
-            transform: 'translate3d(calc(var(--mx) * -6px), calc(var(--p3) * -42px + var(--my) * -6px), 0) scale(1.06)',
-          }}
-        />
-
-        {/* Upper-Left Parallax Prop: Honed Travertine Tray + Ceramic Sage Vessel (Native RGBA) */}
-        <div
-          className="parallax-layer pointer-events-none absolute top-14 -left-10 sm:top-16 sm:left-6 md:left-14 z-10 w-44 sm:w-60 md:w-68 will-change-transform"
-          style={{
-            transform: 'translate3d(calc(var(--mx) * 14px), calc(var(--p3) * -78px + var(--my) * 10px), 0) rotate(-6deg)',
-            filter: 'drop-shadow(18px 24px 26px rgba(34,24,14,0.38))',
-          }}
-        >
-          <img
-            src="/atelier/travertine-tray-prop.webp"
-            alt=""
-            className="w-full h-auto select-none"
-          />
-        </div>
-
-        {/* Upper-Right Parallax Prop: Frosted Lit Glass Candle on Raw Cork (Native RGBA + Warm Glow) */}
-        <div
-          className="parallax-layer pointer-events-none absolute top-10 -right-8 sm:top-14 sm:right-10 md:right-20 z-10 w-36 sm:w-48 md:w-56 will-change-transform"
-          style={{
-            transform: 'translate3d(calc(var(--mx) * 18px), calc(var(--p3) * -58px + var(--my) * 14px), 0)',
-          }}
-        >
-          <div
-            className="candle-glow absolute inset-0 rounded-full blur-2xl"
-            style={{
-              background:
-                'radial-gradient(circle, rgba(255,214,138,0.52) 0%, rgba(255,184,92,0.18) 45%, rgba(255,184,92,0) 75%)',
-            }}
-          />
-          <img
-            src="/atelier/frosted-candle-prop.webp"
-            alt=""
-            className="relative w-full h-auto select-none"
-            style={{
-              filter: 'drop-shadow(16px 22px 24px rgba(34,24,14,0.36))',
-            }}
-          />
-        </div>
-
-        {/* Centerpiece Plane: The Finished Editorial Hardcover Book Resting on the Table */}
-        <div
-          className="parallax-layer relative z-20 w-full max-w-lg mx-auto flex flex-col items-center space-y-8 will-change-transform"
-          style={{
-            transform: 'translate3d(calc(var(--mx) * -10px), calc(var(--p3) * 24px + var(--my) * -8px), 0)',
-          }}
-        >
-          {renderEditorialHardcover({
-            angled: true,
-            onOpen: () => enterFullScreen(0),
-          })}
-
-          {/* Quiet Floating Action Pill Below Resting Book */}
-          <div className="flex flex-wrap items-center justify-center gap-2.5">
-            {compiledBook.spreads.length > 0 ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => enterFullScreen(0)}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#23201D] hover:bg-[#3A3530] text-[#FAF8F4] text-sm font-medium shadow-lg transition-all hover:-translate-y-0.5"
-                >
-                  <Maximize2 className="w-4 h-4" />
-                  <span>Open Book Full Screen</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportJSON}
-                  className="inline-flex items-center gap-1.5 px-4 py-3 rounded-full bg-[#FAF8F4]/85 backdrop-blur-md hover:bg-white border border-black/10 text-[#23201D] text-xs font-medium shadow-xs transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Export JSON</span>
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => scrollToAct('prototype')}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#23201D]/90 hover:bg-[#23201D] text-[#FAF8F4] text-sm font-medium shadow-lg transition-all"
-              >
-                <ChevronUp className="w-4 h-4" />
-                <span>Add &amp; Bind Prints Above to Open</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
 
       {/* ====================================================================
           ALL PRINTS CONTACT SHEET MODAL (FOR LARGE 100+ PHOTO SETS)
@@ -3774,7 +3691,6 @@ export default function App() {
          ==================================================================== */}
       {isFullScreen && compiledBook.spreads.length > 0 && (
         <div className="fixed inset-0 z-50 bg-[#181614] text-[#FAF9F6] flex flex-col justify-between p-4 sm:p-8 select-none">
-          {/* Top Reader Bar */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <span className="font-serif text-base sm:text-lg truncate opacity-90">
@@ -3825,7 +3741,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Center Book Spread OR Flatplan Overview */}
           {viewMode === 'spread' ? (
             <div className="flex-1 min-h-0 flex items-center justify-center my-4 relative">
               <button
@@ -3842,12 +3757,13 @@ export default function App() {
                 className="w-full mx-auto flex items-center justify-center px-0 md:px-14"
                 style={{ maxWidth: 'min(72rem, calc((100vh - 175px) * 1.6))' }}
               >
-                {currentSpreadIdx === -1
-                  ? renderEditorialHardcover({
-                      darkBackdrop: true,
-                      onOpen: () => setCurrentSpreadIdx(0),
-                    })
-                  : renderSpreadCanvas(compiledBook.spreads[activeSpreadIdxSafe], activeSpreadIdxSafe)}
+                {currentSpreadIdx === -1 ? (
+                  <div className="w-full max-w-[360px] aspect-[4/5]">
+                    {renderEditorialHardcoverContent({ onOpen: () => setCurrentSpreadIdx(0) })}
+                  </div>
+                ) : (
+                  renderSpreadCanvas(compiledBook.spreads[activeSpreadIdxSafe], activeSpreadIdxSafe)
+                )}
               </div>
 
               <button
