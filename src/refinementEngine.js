@@ -1,3 +1,5 @@
+import { assessPhotoCulling, DEFAULT_CULL_THRESHOLD } from './photoCulling.js';
+
 // ============================================================================
 // FOLIO EDITORIAL REFINEMENT ENGINE
 // Stage A: Perceptual Burst Clustering + Decisions API "Burst Winner" Sprites
@@ -641,11 +643,19 @@ function getPhotoQualityRank(p) {
 
 export async function runStageABurstDedup({
   photos,
+  cullThreshold = DEFAULT_CULL_THRESHOLD,
   engineMode = 'simulator',
   apiKey = '',
   onProgress = null,
 }) {
-  const { clusters } = detectBurstClusters(photos);
+  // Only rank and compare frames that the book compiler could keep.
+  const eligiblePhotos = (photos || []).filter(
+    (photo) =>
+      photo?.status === 'done' &&
+      photo.answers &&
+      !assessPhotoCulling(photo.answers, cullThreshold).isCulled
+  );
+  const { clusters } = detectBurstClusters(eligiblePhotos);
   const suppressedIds = new Set();
   const burstLogs = [];
   let totalCalls = 0;

@@ -5,6 +5,7 @@ import {
   runStageABurstDedup,
   runStageBProofCritic,
 } from './refinementEngine';
+import { assessPhotoCulling, DEFAULT_CULL_THRESHOLD, getNoulYesProb } from './photoCulling.js';
 import Stage4ParallaxCanvas from './Stage4ParallaxCanvas';
 import {
   BookOpen,
@@ -587,21 +588,6 @@ function getContinuousScore(answer) {
     return parseFloat(answer.score);
   }
   return 1.5;
-}
-
-function getNoulYesProb(answer) {
-  if (!answer) return 0;
-  if (typeof answer.noul === 'number') return answer.noul;
-  if (answer.probabilities && typeof answer.probabilities.yes === 'number') {
-    return answer.probabilities.yes;
-  }
-  if (answer.noul === 'yes' || answer.noul === true) {
-    return typeof answer.confidence === 'number' ? answer.confidence : 0.88;
-  }
-  if (answer.noul === 'no' || answer.noul === false) {
-    return typeof answer.confidence === 'number' ? 1 - answer.confidence : 0.12;
-  }
-  return 0.5;
 }
 
 function getChoiceValue(answer) {
@@ -1373,9 +1359,7 @@ export function compilePhotoBook(
 
   classified.forEach((photo) => {
     const ans = photo.answers;
-    const blurProb = getNoulYesProb(ans.is_unintentionally_blurry);
-    const awkwardProb = getNoulYesProb(ans.has_eyes_closed_or_awkward);
-    const isCulled = blurProb >= config.cullThreshold || awkwardProb >= config.cullThreshold;
+    const { blurProb, awkwardProb, isCulled } = assessPhotoCulling(ans, config.cullThreshold);
 
     const compScore = getContinuousScore(ans.visual_composition_score);
     const impScore = getContinuousScore(ans.story_importance);
@@ -2229,7 +2213,7 @@ export default function App() {
   // Stage 3 & 4: Book Configuration & Reader State
   const [bookConfig, setBookConfig] = useState({
     targetSpreads: 20,
-    cullThreshold: 0.72,
+    cullThreshold: DEFAULT_CULL_THRESHOLD,
     enforceRhythm: true,
     temporalAdherence: 'balanced', // 'strict' | 'balanced' | 'artistic'
     enforceTimeline: true,
@@ -2243,8 +2227,12 @@ export default function App() {
   });
   const [chapterWeights, setChapterWeights] = useState({});
   const [chapterSpreadDeltas, setChapterSpreadDeltas] = useState({});
-  const [refinementConstraints, setRefinementConstraints] = useState(null);
-  const [refinementSummary, setRefinementSummary] = useState(null);
+  const [refinementResult, setRefinementResult] = useState(null);
+  // A new threshold can cull the former keeper or make another frame eligible.
+  const currentRefinement =
+    refinementResult?.cullThreshold === bookConfig.cullThreshold ? refinementResult : null;
+  const refinementConstraints = currentRefinement?.constraints ?? null;
+  const refinementSummary = currentRefinement?.summary ?? null;
   const [currentSpreadIdx, setCurrentSpreadIdx] = useState(0);
   const [viewMode, setViewMode] = useState('spread'); // 'spread' | 'flatplan'
   const [showArtDirectorOverlay, setShowArtDirectorOverlay] = useState(false);
@@ -3103,8 +3091,7 @@ export default function App() {
     }
 
     setIsClassifying(true);
-    setRefinementConstraints(null);
-    setRefinementSummary(null);
+    setRefinementResult(null);
     setClassifyProgress({ done: 0, total: photos.length });
     setPhotos((prev) => prev.map((p) => ({ ...p, status: 'queued', error: null })));
     setGateHint('Deine Ausgabe entsteht · Bewege den Cursor zum Neigen');
@@ -3428,6 +3415,7 @@ export default function App() {
 
       const stageARes = await runStageABurstDedup({
         photos: classifiedSnapshot,
+        cullThreshold: bookConfig.cullThreshold,
         engineMode,
         apiKey: apiKey.trim(),
         onProgress: ({ done, total }) => {
@@ -3486,15 +3474,18 @@ export default function App() {
 
       clearInterval(spreadPreviewTimer);
 
-      setRefinementConstraints(stageBRes.bestConstraints);
-      setRefinementSummary({
-        burstClusters: stageARes.clustersFound,
-        burstSuppressed: stageARes.suppressedIds.size,
-        passesRun: stageBRes.passesRun,
-        bestScore: stageBRes.bestAvgScore,
-        fixesApplied: stageBRes.fixesApplied,
-        extraCalls: stageARes.totalCalls + stageBRes.totalCalls,
-        extraCostUsd: stageARes.totalCostUsd + stageBRes.totalCostUsd,
+      setRefinementResult({
+        cullThreshold: bookConfig.cullThreshold,
+        constraints: stageBRes.bestConstraints,
+        summary: {
+          burstClusters: stageARes.clustersFound,
+          burstSuppressed: stageARes.suppressedIds.size,
+          passesRun: stageBRes.passesRun,
+          bestScore: stageBRes.bestAvgScore,
+          fixesApplied: stageBRes.fixesApplied,
+          extraCalls: stageARes.totalCalls + stageBRes.totalCalls,
+          extraCostUsd: stageARes.totalCostUsd + stageBRes.totalCostUsd,
+        },
       });
 
       const extraCalls = stageARes.totalCalls + stageBRes.totalCalls;
