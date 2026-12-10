@@ -636,9 +636,8 @@ function getPhotoQualityRank(p) {
   const ans = p.answers || {};
   const comp = typeof ans.visual_composition_score?.score === 'number' ? ans.visual_composition_score.score : 1.5;
   const imp = typeof ans.story_importance?.score === 'number' ? ans.story_importance.score : 1.5;
-  const blur = ans.is_unintentionally_blurry?.noul === 'yes' ? 1 : 0;
-  const awkward = ans.has_eyes_closed_or_awkward?.noul === 'yes' ? 1 : 0;
-  return comp * 0.55 + imp * 0.45 - blur * 2.0 - awkward * 1.5;
+  const { blurProb, awkwardProb } = assessPhotoCulling(ans);
+  return comp * 0.55 + imp * 0.45 - blurProb * 2.0 - awkwardProb * 1.5;
 }
 
 export async function runStageABurstDedup({

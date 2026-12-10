@@ -3176,9 +3176,7 @@ export default function App() {
           const latencyMs = Math.round(performance.now() - t0);
           successCount += 1;
 
-          const isCulled =
-            getNoulYesProb(answers?.is_unintentionally_blurry) >= bookConfig.cullThreshold ||
-            getNoulYesProb(answers?.has_eyes_closed_or_awkward) >= bookConfig.cullThreshold;
+          const { isCulled } = assessPhotoCulling(answers, bookConfig.cullThreshold);
           const chapter = answers?.story_chapter
             ? getChoiceValue(answers.story_chapter).replace(/_/g, ' ')
             : '';
@@ -4535,10 +4533,9 @@ export default function App() {
       <div className="pointer-events-none absolute inset-0 z-10">
         {SCATTER_VECTORS.map((_, i) => {
           const photo = scatteredPrints[i] || null;
-          const isCulled =
-            photo?.answers &&
-            (getNoulYesProb(photo.answers.is_unintentionally_blurry) >= bookConfig.cullThreshold ||
-              getNoulYesProb(photo.answers.has_eyes_closed_or_awkward) >= bookConfig.cullThreshold);
+          const isCulled = Boolean(
+            photo?.answers && assessPhotoCulling(photo.answers, bookConfig.cullThreshold).isCulled
+          );
           return (
             <button
               key={`loose-${i}`}
@@ -5861,10 +5858,9 @@ export default function App() {
             <div className="flex-1 overflow-y-auto p-6">
               <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-3">
                 {photos.slice(0, visiblePhotoCount).map((photo) => {
-                  const isCulled =
-                    photo.answers &&
-                    (getNoulYesProb(photo.answers.is_unintentionally_blurry) >= bookConfig.cullThreshold ||
-                      getNoulYesProb(photo.answers.has_eyes_closed_or_awkward) >= bookConfig.cullThreshold);
+                  const isCulled = Boolean(
+                    photo.answers && assessPhotoCulling(photo.answers, bookConfig.cullThreshold).isCulled
+                  );
                   return (
                     <button
                       key={photo.id}

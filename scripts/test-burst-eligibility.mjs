@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { assessPhotoCulling, getNoulYesProb } from '../src/photoCulling.js';
 import { runStageABurstDedup } from '../src/refinementEngine.js';
 
 function frame(id, score, overrides = {}) {
@@ -53,4 +54,32 @@ test('still deduplicates a burst of eligible frames', async () => {
   const answer = await dedup([frame('alternate', 1), frame('best', 3)]);
   assert.deepEqual([...answer.suppressedIds], ['alternate']);
   assert.equal(answer.clustersFound, 1);
+});
+
+test('penalizes sub-threshold numeric/probability blur when ranking eligible burst frames', async () => {
+  const sharp = frame('sharp', 2.2);
+  const borderlineBlurry = frame('borderline', 2.8, {
+    answers: { is_unintentionally_blurry: { probabilities: { yes: 0.65 } } },
+  });
+  const result = await dedup([sharp, borderlineBlurry], 0.72);
+  assert.deepEqual([...result.suppressedIds], ['borderline']);
+  assert.equal(result.clustersFound, 1);
+});
+
+test('getNoulYesProb and assessPhotoCulling handle all answer shapes', () => {
+  assert.equal(getNoulYesProb(null), 0);
+  assert.equal(getNoulYesProb({ noul: 0.42 }), 0.42);
+  assert.equal(getNoulYesProb({ probabilities: { yes: 0.77 } }), 0.77);
+  assert.equal(getNoulYesProb({ noul: 'yes', confidence: 0.91 }), 0.91);
+  assert.equal(getNoulYesProb({ noul: true }), 0.88);
+  assert.equal(getNoulYesProb({ noul: 'no', confidence: 0.9 }), 0.09999999999999998);
+  assert.equal(getNoulYesProb({ noul: false }), 0.12);
+  assert.equal(getNoulYesProb({}), 0.5);
+
+  const res = assessPhotoCulling(
+    { is_unintentionally_blurry: { noul: 'no', confidence: 0.95 }, has_eyes_closed_or_awkward: { noul: 'yes', confidence: 0.8 } },
+    0.72
+  );
+  assert.equal(res.isCulled, true);
+  assert.equal(res.awkwardProb, 0.8);
 });
