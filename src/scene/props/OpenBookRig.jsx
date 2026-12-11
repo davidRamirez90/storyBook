@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { createOpenBookTexturePair } from '../textures/pageTexture';
+import { createPageEdgeTexture } from '../textures/proceduralTextures';
+import { ContactBlob } from './AtelierProps';
 
 /**
  * Builds a subtly arched open-book page geometry so pages curve naturally into the spine gutter.
@@ -61,6 +63,7 @@ export default function OpenBookRig({
   }, [pageW, pageH]);
 
   const texturePair = useMemo(() => createOpenBookTexturePair(), []);
+  const pageEdgeTex = useMemo(() => createPageEdgeTexture(), []);
 
   useEffect(() => {
     return () => {
@@ -68,8 +71,9 @@ export default function OpenBookRig({
       rightGeo.dispose();
       turnGeo.dispose();
       texturePair.dispose();
+      pageEdgeTex.dispose();
     };
-  }, [leftGeo, rightGeo, turnGeo, texturePair]);
+  }, [leftGeo, rightGeo, turnGeo, texturePair, pageEdgeTex]);
 
   const latestDataRef = useRef({
     storyTitle,
@@ -188,20 +192,23 @@ export default function OpenBookRig({
 
   return (
     <group position={[0, 0.003, 0]}>
+      {/* Soft contact shadow / AO pool under open book */}
+      <ContactBlob size={[pageW * 2.28, pageH * 1.24]} opacity={0.36} position={[0.004, -0.0022, 0.004]} />
+
       {/* Outer cloth backing board */}
       <mesh position={[0, 0.003, 0]} castShadow receiveShadow>
         <boxGeometry args={[pageW * 2 + 0.018, 0.006, pageH + 0.014]} />
         <meshStandardMaterial color="#DCD5C9" roughness={0.88} />
       </mesh>
 
-      {/* Left & Right cream page blocks */}
+      {/* Left & Right cream page blocks with fine page striations */}
       <mesh position={[-pageW / 2 - 0.002, 0.01, 0]} castShadow receiveShadow>
         <boxGeometry args={[pageW, 0.013, pageH]} />
-        <meshStandardMaterial color="#EFE9DC" roughness={0.92} />
+        <meshStandardMaterial map={pageEdgeTex} color="#FFFDF8" roughness={0.9} />
       </mesh>
       <mesh position={[pageW / 2 + 0.002, 0.01, 0]} castShadow receiveShadow>
         <boxGeometry args={[pageW, 0.013, pageH]} />
-        <meshStandardMaterial color="#EFE9DC" roughness={0.92} />
+        <meshStandardMaterial map={pageEdgeTex} color="#FFFDF8" roughness={0.9} />
       </mesh>
 
       {/* Spine trough shadow strip */}
@@ -218,8 +225,9 @@ export default function OpenBookRig({
       >
         <meshStandardMaterial
           map={texturePair.leftTexture}
-          roughness={0.9}
+          roughness={0.92}
           metalness={0.0}
+          envMapIntensity={0.35}
         />
       </mesh>
 
@@ -231,8 +239,9 @@ export default function OpenBookRig({
       >
         <meshStandardMaterial
           map={texturePair.rightTexture}
-          roughness={0.9}
+          roughness={0.92}
           metalness={0.0}
+          envMapIntensity={0.35}
         />
       </mesh>
 
@@ -253,20 +262,36 @@ export default function OpenBookRig({
 
       {/* Brass Fountain Pen resting beside the right page (from reference-1.jpeg) */}
       <group ref={penRef} position={[pageW + 0.022, 0.012, -0.01]} rotation={[0, -0.06, 0]}>
+        <ContactBlob size={[0.028, 0.21]} opacity={0.32} position={[0.002, -0.0112, -0.018]} />
         {/* Barrel */}
         <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
-          <cylinderGeometry args={[0.0052, 0.0046, 0.135, 16]} />
-          <meshStandardMaterial color="#C2A052" metalness={0.86} roughness={0.26} />
+          <cylinderGeometry args={[0.0052, 0.0046, 0.132, 18]} />
+          <meshStandardMaterial color="#CAA658" metalness={0.88} roughness={0.23} envMapIntensity={1.3} />
+        </mesh>
+        {/* Tapered rear finial */}
+        <mesh position={[0, 0, 0.072]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <cylinderGeometry args={[0.0045, 0.0026, 0.014, 16]} />
+          <meshStandardMaterial color="#272421" metalness={0.25} roughness={0.34} />
+        </mesh>
+        {/* Slim gold band ring */}
+        <mesh position={[0, 0, -0.062]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.0055, 0.0055, 0.004, 18]} />
+          <meshStandardMaterial color="#E2C170" metalness={0.92} roughness={0.18} envMapIntensity={1.35} />
+        </mesh>
+        {/* Delicate pocket clip along barrel */}
+        <mesh position={[0.0048, 0.0022, 0.028]} castShadow>
+          <boxGeometry args={[0.0014, 0.0012, 0.056]} />
+          <meshStandardMaterial color="#D8B768" metalness={0.9} roughness={0.2} envMapIntensity={1.3} />
         </mesh>
         {/* Grip section */}
         <mesh position={[0, 0, -0.075]} rotation={[Math.PI / 2, 0, 0]} castShadow>
           <cylinderGeometry args={[0.0038, 0.0048, 0.022, 16]} />
-          <meshStandardMaterial color="#272421" metalness={0.2} roughness={0.4} />
+          <meshStandardMaterial color="#24211E" metalness={0.22} roughness={0.36} />
         </mesh>
         {/* Nib */}
         <mesh position={[0, 0, -0.095]} rotation={[-Math.PI / 2, 0, 0]} castShadow>
           <coneGeometry args={[0.0034, 0.02, 12]} />
-          <meshStandardMaterial color="#D8B86A" metalness={0.92} roughness={0.2} />
+          <meshStandardMaterial color="#E2C170" metalness={0.92} roughness={0.18} envMapIntensity={1.35} />
         </mesh>
       </group>
     </group>

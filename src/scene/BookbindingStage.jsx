@@ -177,8 +177,8 @@ function LightingRig() {
       {/* Warm natural window sunlight from top-left */}
       <directionalLight
         position={[-2.8, 2.6, -1.6]}
-        intensity={2.45}
-        color="#FFF5E4"
+        intensity={1.95}
+        color="#FFF3DF"
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
@@ -188,41 +188,56 @@ function LightingRig() {
         shadow-camera-right={2.4}
         shadow-camera-top={1.8}
         shadow-camera-bottom={-1.8}
-        shadow-bias={-0.00025}
-        shadow-normalBias={0.015}
+        shadow-bias={-0.0002}
+        shadow-normalBias={0.012}
+        shadow-radius={3.5}
       />
 
       {/* Ambient sky & warm oak tabletop bounce */}
-      <hemisphereLight args={['#F6F0E6', '#9C7B58', 0.74]} />
+      <hemisphereLight args={['#F5EDE0', '#96724D', 0.54]} />
 
       {/* Soft right-front rim light so brass tools & gold foil glint crisply */}
-      <directionalLight position={[2.2, 1.5, 1.8]} intensity={0.46} color="#F8F2E8" />
+      <directionalLight position={[2.2, 1.5, 1.8]} intensity={0.36} color="#FFF6E8" />
 
       {/* Offline procedural studio reflections for brass, crystal inkwell & foil */}
       <Environment resolution={256} frames={1}>
+        {/* Warm plaster room enclosure so curved metals & glass never reflect a black void */}
+        <mesh scale={20}>
+          <sphereGeometry args={[1, 16, 12]} />
+          <meshBasicMaterial color="#7D7162" side={THREE.BackSide} />
+        </mesh>
         <Lightformer
           form="rect"
-          intensity={2.3}
-          color="#FFF7E8"
-          scale={[4, 2.4, 1]}
+          intensity={2.1}
+          color="#FFF7E6"
+          scale={[4.5, 2.8, 1]}
           position={[-3.5, 2.6, -2]}
           target={[0, 0, 0]}
         />
         <Lightformer
           form="rect"
-          intensity={0.95}
-          color="#F0E6D8"
-          scale={[5, 2.2, 1]}
-          position={[3.5, 2, 2]}
+          intensity={0.7}
+          color="#E8DEC9"
+          scale={[5, 2.4, 1]}
+          position={[3.5, 2.0, 2.0]}
           target={[0, 0, 0]}
         />
         <Lightformer
-          form="ring"
-          intensity={0.75}
-          color="#FFFFFF"
-          scale={3.0}
+          form="rect"
+          intensity={0.65}
+          color="#F5EFE4"
+          scale={[4.2, 3.6, 1]}
           position={[0, 4.0, 0]}
           rotation={[Math.PI / 2, 0, 0]}
+        />
+        {/* Warm oak workbench bounce below */}
+        <Lightformer
+          form="rect"
+          intensity={0.45}
+          color="#A68158"
+          scale={[6, 4, 1]}
+          position={[0, -3.0, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
         />
       </Environment>
     </>
@@ -287,7 +302,7 @@ export default function BookbindingStage({
           antialias: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.03,
+          toneMappingExposure: 0.90,
         }}
         onCreated={({ gl }) => {
           const dom = gl.domElement;
@@ -362,7 +377,7 @@ export default function BookbindingStage({
               bokehScale={0.75}
               resolutionScale={0.75}
             />
-            <Vignette eskil={false} offset={0.32} darkness={0.22} />
+            <Vignette eskil={false} offset={0.34} darkness={0.18} />
           </EffectComposer>
         )}
       </Canvas>

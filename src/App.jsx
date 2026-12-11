@@ -4292,7 +4292,7 @@ export default function App() {
           RIGHT VERTICAL GATED STAGE RAIL
          ==================================================================== */}
       <nav
-        className={`hidden sm:flex fixed right-6 top-1/2 -translate-y-1/2 z-30 flex-col items-end gap-4 transition-opacity duration-300 ${
+        className={`hidden sm:flex fixed right-4 lg:right-5 top-1/2 -translate-y-1/2 z-30 flex-col items-end gap-2.5 px-3 py-2.5 rounded-2xl bg-[#FAF8F4]/78 backdrop-blur-md border border-white/55 ring-1 ring-black/8 shadow-[0_10px_28px_rgba(28,22,16,0.10),inset_0_1px_0_rgba(255,255,255,0.72)] transition-opacity duration-300 ${
           readerPhase !== 'closed' ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
@@ -4305,19 +4305,27 @@ export default function App() {
               type="button"
               disabled={!isUnlocked}
               onClick={() => isUnlocked && glideToStage(idx)}
-              className={`flex items-center gap-2.5 font-mono text-[10px] tracking-[0.18em] uppercase transition-all ${
+              className={`flex items-center gap-2 font-mono text-[10px] tracking-[0.16em] uppercase transition-all ${
                 isActive
                   ? 'text-[#23201D] font-semibold'
                   : isUnlocked
-                  ? 'text-[#23201D]/60 hover:text-[#23201D]'
-                  : 'text-[#23201D]/25 cursor-not-allowed'
+                  ? 'text-[#23201D]/72 hover:text-[#23201D]'
+                  : 'text-[#23201D]/36 cursor-not-allowed'
               }`}
             >
               <span>{label}</span>
               <span
                 className={`w-2 h-2 rounded-full border border-current transition-transform ${
-                  isActive ? 'bg-[#23201D] scale-125' : ''
+                  isActive ? 'scale-125' : ''
                 }`}
+                style={
+                  isActive
+                    ? {
+                        backgroundColor: activeBinding?.coverBg || '#23201D',
+                        borderColor: activeBinding?.coverBg || '#23201D',
+                      }
+                    : undefined
+                }
               />
             </button>
           );
@@ -4387,7 +4395,7 @@ export default function App() {
       />
 
       {/* Subtle Bottom-Right Gate Status Hint */}
-      <div className="hidden md:block fixed bottom-6 right-6 z-30 font-mono text-[10px] text-[#23201D]/60 bg-[#FAF8F4]/75 backdrop-blur-md border border-black/8 px-3 py-1.5 rounded-full">
+      <div className="hidden md:block fixed bottom-6 right-5 z-30 font-mono text-[10px] text-[#23201D]/72 bg-[#FAF8F4]/82 backdrop-blur-md border border-white/55 ring-1 ring-black/8 shadow-xs px-3 py-1.5 rounded-full">
         {gateHint}
       </div>
 

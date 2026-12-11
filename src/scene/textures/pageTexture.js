@@ -17,58 +17,90 @@ function wrapText(ctx, text, maxWidth) {
   return lines;
 }
 
-function paintCottonPaperBase(ctx, w, h, side) {
+function createSeededRand(seed) {
+  let s = seed % 2147483647;
+  if (s <= 0) s += 2147483646;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+
+function buildCottonPaperBaseCanvas(w, h, side) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
   // Warm archival cotton cream
   ctx.fillStyle = '#F6F1E7';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle warm inner-gutter shadow so the book crease feels deep
+  // Subtle deterministic cotton-rag paper speckles & fine fibers
+  const rand = createSeededRand(side === 'left' ? 3101 : 3107);
+  for (let i = 0; i < 1600; i++) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const alpha = 0.015 + rand() * 0.028;
+    ctx.fillStyle = rand() > 0.4 ? `rgba(120, 102, 82, ${alpha.toFixed(3)})` : `rgba(255, 253, 248, ${(alpha * 1.4).toFixed(3)})`;
+    ctx.fillRect(x, y, 1.5, 1.5);
+  }
+
+  // Deep sculpted inner-gutter shadow so the book crease feels authentic
   const grad =
     side === 'left'
-      ? ctx.createLinearGradient(w * 0.72, 0, w, 0)
-      : ctx.createLinearGradient(0, 0, w * 0.28, 0);
+      ? ctx.createLinearGradient(w * 0.74, 0, w, 0)
+      : ctx.createLinearGradient(0, 0, w * 0.26, 0);
   if (side === 'left') {
     grad.addColorStop(0, 'rgba(72, 58, 42, 0)');
-    grad.addColorStop(0.75, 'rgba(72, 58, 42, 0.05)');
-    grad.addColorStop(1, 'rgba(52, 40, 28, 0.22)');
+    grad.addColorStop(0.68, 'rgba(72, 58, 42, 0.06)');
+    grad.addColorStop(0.92, 'rgba(52, 40, 28, 0.16)');
+    grad.addColorStop(1, 'rgba(42, 32, 22, 0.28)');
   } else {
-    grad.addColorStop(0, 'rgba(52, 40, 28, 0.22)');
-    grad.addColorStop(0.25, 'rgba(72, 58, 42, 0.05)');
+    grad.addColorStop(0, 'rgba(42, 32, 22, 0.28)');
+    grad.addColorStop(0.08, 'rgba(52, 40, 28, 0.16)');
+    grad.addColorStop(0.32, 'rgba(72, 58, 42, 0.06)');
     grad.addColorStop(1, 'rgba(72, 58, 42, 0)');
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Very subtle edge warmth
+  // Very subtle outer deckle-edge warmth
   const outerGrad =
     side === 'left'
       ? ctx.createLinearGradient(0, 0, w * 0.06, 0)
       : ctx.createLinearGradient(w * 0.94, 0, w, 0);
   if (side === 'left') {
-    outerGrad.addColorStop(0, 'rgba(130, 112, 90, 0.08)');
+    outerGrad.addColorStop(0, 'rgba(130, 112, 90, 0.09)');
     outerGrad.addColorStop(1, 'rgba(130, 112, 90, 0)');
   } else {
     outerGrad.addColorStop(0, 'rgba(130, 112, 90, 0)');
-    outerGrad.addColorStop(1, 'rgba(130, 112, 90, 0.08)');
+    outerGrad.addColorStop(1, 'rgba(130, 112, 90, 0.09)');
   }
   ctx.fillStyle = outerGrad;
   ctx.fillRect(0, 0, w, h);
+
+  return canvas;
 }
 
 /**
  * Creates a reusable CanvasTexture pair for the open book spread.
- * Call `update(state)` whenever title, dedication, story prompt, chapters, or mode changes.
+ * Uses 768x1024 (3:4) to match the physical 0.215 x 0.285m page geometry without horizontal squishing.
  */
 export function createOpenBookTexturePair() {
-  const size = 1024;
+  const width = 768;
+  const height = 1024;
+  const leftBase = buildCottonPaperBaseCanvas(width, height, 'left');
+  const rightBase = buildCottonPaperBaseCanvas(width, height, 'right');
+
   const leftCanvas = document.createElement('canvas');
-  leftCanvas.width = size;
-  leftCanvas.height = size;
+  leftCanvas.width = width;
+  leftCanvas.height = height;
   const leftCtx = leftCanvas.getContext('2d');
 
   const rightCanvas = document.createElement('canvas');
-  rightCanvas.width = size;
-  rightCanvas.height = size;
+  rightCanvas.width = width;
+  rightCanvas.height = height;
   const rightCtx = rightCanvas.getContext('2d');
 
   const leftTexture = new THREE.CanvasTexture(leftCanvas);
@@ -89,52 +121,52 @@ export function createOpenBookTexturePair() {
     chapters = [],
     chapterWeights = {},
   }) {
-    const w = size;
-    const h = size;
+    const w = width;
+    const h = height;
 
-    paintCottonPaperBase(leftCtx, w, h, 'left');
-    paintCottonPaperBase(rightCtx, w, h, 'right');
+    leftCtx.drawImage(leftBase, 0, 0);
+    rightCtx.drawImage(rightBase, 0, 0);
 
     const title = (storyTitle || 'Unser Buch').trim();
     const dedication = (dedicationText || 'In Erinnerung an…').trim();
 
     if (mode === 'dedication') {
       // LEFT PAGE: Quiet colophon & subtle blind mark
-      leftCtx.fillStyle = 'rgba(92, 82, 70, 0.32)';
-      leftCtx.font = '500 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+      leftCtx.fillStyle = 'rgba(92, 82, 70, 0.36)';
+      leftCtx.font = '500 15px ui-monospace, SFMono-Regular, Menlo, monospace';
       leftCtx.textAlign = 'center';
-      leftCtx.fillText('FOLIO · ATELIER-AUSGABE', w * 0.48, h * 0.86);
+      leftCtx.fillText('FOLIO · ATELIER-AUSGABE', w * 0.47, h * 0.86);
 
-      leftCtx.strokeStyle = 'rgba(92, 82, 70, 0.16)';
+      leftCtx.strokeStyle = 'rgba(92, 82, 70, 0.2)';
       leftCtx.lineWidth = 1.5;
       leftCtx.beginPath();
-      leftCtx.moveTo(w * 0.36, h * 0.82);
+      leftCtx.moveTo(w * 0.34, h * 0.82);
       leftCtx.lineTo(w * 0.60, h * 0.82);
       leftCtx.stroke();
 
       // RIGHT PAGE: Dedication & Book Title (matching reference-1.jpeg)
       rightCtx.textAlign = 'center';
-      rightCtx.fillStyle = 'rgba(116, 104, 92, 0.68)';
-      rightCtx.font = '500 20px ui-monospace, SFMono-Regular, Menlo, monospace';
+      rightCtx.fillStyle = 'rgba(92, 80, 68, 0.82)';
+      rightCtx.font = '500 16px ui-monospace, SFMono-Regular, Menlo, monospace';
       rightCtx.fillText(title.toUpperCase(), w * 0.53, h * 0.31);
 
-      rightCtx.strokeStyle = 'rgba(130, 114, 96, 0.28)';
+      rightCtx.strokeStyle = 'rgba(130, 114, 96, 0.3)';
       rightCtx.lineWidth = 1.5;
       rightCtx.beginPath();
-      rightCtx.moveTo(w * 0.43, h * 0.345);
-      rightCtx.lineTo(w * 0.63, h * 0.345);
+      rightCtx.moveTo(w * 0.41, h * 0.345);
+      rightCtx.lineTo(w * 0.65, h * 0.345);
       rightCtx.stroke();
 
       rightCtx.fillStyle = '#2B2622';
-      rightCtx.font = 'italic 44px Georgia, "Times New Roman", serif';
-      const dedLines = wrapText(rightCtx, dedication, w * 0.68).slice(0, 5);
-      const startY = h * 0.47 - ((dedLines.length - 1) * 58) / 2;
+      rightCtx.font = 'italic 36px Georgia, "Times New Roman", serif';
+      const dedLines = wrapText(rightCtx, dedication, w * 0.72).slice(0, 5);
+      const startY = h * 0.47 - ((dedLines.length - 1) * 50) / 2;
       dedLines.forEach((line, idx) => {
-        rightCtx.fillText(line, w * 0.53, startY + idx * 58);
+        rightCtx.fillText(line, w * 0.53, startY + idx * 50);
       });
 
-      rightCtx.fillStyle = 'rgba(110, 98, 86, 0.45)';
-      rightCtx.font = '500 17px ui-monospace, SFMono-Regular, Menlo, monospace';
+      rightCtx.fillStyle = 'rgba(110, 98, 86, 0.48)';
+      rightCtx.font = '500 15px ui-monospace, SFMono-Regular, Menlo, monospace';
       rightCtx.fillText('2026', w * 0.53, h * 0.86);
     } else {
       // STORYTELLING & CHAPTERS SPREAD (Zone 2 — matching reference-2 Panel 02)
@@ -144,106 +176,140 @@ export function createOpenBookTexturePair() {
         'Jeder Augenblick findet seinen ruhigen Platz zwischen den Seiten — vom ersten Licht am Morgen bis zum leisen Ausklang am Abend.';
 
       // LEFT PAGE: Editorial drop-cap opening prose
+      const padL = 76;
+      const rightMargin = 88;
       leftCtx.textAlign = 'left';
-      leftCtx.fillStyle = 'rgba(122, 108, 94, 0.72)';
-      leftCtx.font = '500 18px ui-monospace, SFMono-Regular, Menlo, monospace';
-      leftCtx.fillText((presetName || 'GESCHICHTE').toUpperCase(), 110, 128);
+      leftCtx.fillStyle = 'rgba(122, 108, 94, 0.75)';
+      leftCtx.font = '500 15px ui-monospace, SFMono-Regular, Menlo, monospace';
+      leftCtx.fillText((presetName || 'GESCHICHTE').toUpperCase(), padL, 118);
 
       leftCtx.fillStyle = '#25211D';
-      leftCtx.font = '400 42px Georgia, "Times New Roman", serif';
-      const titleLines = wrapText(leftCtx, title, w - 240).slice(0, 2);
+      leftCtx.font = '400 36px Georgia, "Times New Roman", serif';
+      const titleLines = wrapText(leftCtx, title, w - padL - rightMargin).slice(0, 2);
       titleLines.forEach((line, idx) => {
-        leftCtx.fillText(line, 110, 192 + idx * 52);
+        leftCtx.fillText(line, padL, 176 + idx * 46);
       });
 
       // Decorative rule
-      const ruleY = 192 + titleLines.length * 52 + 12;
-      leftCtx.strokeStyle = 'rgba(110, 96, 80, 0.28)';
+      const ruleY = 176 + titleLines.length * 46 + 10;
+      leftCtx.strokeStyle = 'rgba(110, 96, 80, 0.3)';
       leftCtx.lineWidth = 1.5;
       leftCtx.beginPath();
-      leftCtx.moveTo(110, ruleY);
-      leftCtx.lineTo(230, ruleY);
+      leftCtx.moveTo(padL, ruleY);
+      leftCtx.lineTo(padL + 96, ruleY);
       leftCtx.stroke();
 
       // Drop cap + body text
       const firstChar = prose.charAt(0).toUpperCase();
       const restText = prose.slice(1);
-      const dropY = ruleY + 96;
+      const dropY = ruleY + 86;
       leftCtx.fillStyle = '#2A2520';
-      leftCtx.font = '400 84px Georgia, "Times New Roman", serif';
-      leftCtx.fillText(firstChar, 106, dropY);
+      leftCtx.font = '400 74px Georgia, "Times New Roman", serif';
+      leftCtx.fillText(firstChar, padL - 2, dropY);
 
-      leftCtx.font = '400 25px Georgia, "Times New Roman", serif';
+      leftCtx.font = '400 22px Georgia, "Times New Roman", serif';
       leftCtx.fillStyle = '#3A342E';
-      const firstWrap = wrapText(leftCtx, restText, w - 310);
+      const dropIndent = 64;
+      const firstWrap = wrapText(leftCtx, restText, w - padL - dropIndent - rightMargin);
       firstWrap.slice(0, 3).forEach((line, idx) => {
-        leftCtx.fillText(line, 182, dropY - 50 + idx * 36);
+        leftCtx.fillText(line, padL + dropIndent, dropY - 44 + idx * 32);
       });
       const remainingText = firstWrap.slice(3).join(' ');
+      let lowerCount = 0;
       if (remainingText) {
-        const lowerLines = wrapText(leftCtx, remainingText, w - 240).slice(0, 8);
+        const lowerLines = wrapText(leftCtx, remainingText, w - padL - rightMargin).slice(0, 9);
+        lowerCount = lowerLines.length;
         lowerLines.forEach((line, idx) => {
-          leftCtx.fillText(line, 110, dropY + 72 + idx * 38);
+          leftCtx.fillText(line, padL, dropY + 62 + idx * 34);
+        });
+      }
+
+      // When the opening prose is concise, balance the lower half with a quiet editorial atelier block
+      if (prose.length < 185 && lowerCount <= 4) {
+        const noteY = Math.max(dropY + 62 + lowerCount * 34 + 68, h * 0.64);
+        leftCtx.strokeStyle = 'rgba(120, 106, 92, 0.22)';
+        leftCtx.lineWidth = 1;
+        leftCtx.beginPath();
+        leftCtx.moveTo(padL, noteY);
+        leftCtx.lineTo(w - rightMargin, noteY);
+        leftCtx.stroke();
+
+        leftCtx.fillStyle = 'rgba(116, 102, 88, 0.72)';
+        leftCtx.font = '500 13px ui-monospace, SFMono-Regular, Menlo, monospace';
+        const chCount = chapters.length || 6;
+        leftCtx.fillText(`${chCount} KAPITEL · ARCHIVPAPIER 170 G/M²`, padL, noteY + 32);
+
+        leftCtx.fillStyle = 'rgba(72, 62, 52, 0.78)';
+        leftCtx.font = 'italic 20px Georgia, "Times New Roman", serif';
+        const noteLines = wrapText(
+          leftCtx,
+          'Gedruckt auf säurefreiem Baumwollpapier und von Hand in Buchleinen gefasst.',
+          w - padL - rightMargin
+        );
+        noteLines.forEach((line, idx) => {
+          leftCtx.fillText(line, padL, noteY + 70 + idx * 30);
         });
       }
 
       // Page number
       leftCtx.textAlign = 'center';
-      leftCtx.fillStyle = 'rgba(110, 98, 86, 0.55)';
-      leftCtx.font = '400 18px Georgia, serif';
-      leftCtx.fillText('— 04 —', w * 0.48, h - 74);
+      leftCtx.fillStyle = 'rgba(110, 98, 86, 0.58)';
+      leftCtx.font = '400 16px Georgia, serif';
+      leftCtx.fillText('— 04 —', w * 0.47, h - 68);
 
       // RIGHT PAGE: Chapter Index & Narrative Arc
+      const padR = 96;
+      const rightEdge = w - 72;
       rightCtx.textAlign = 'left';
-      rightCtx.fillStyle = 'rgba(122, 108, 94, 0.72)';
-      rightCtx.font = '500 18px ui-monospace, SFMono-Regular, Menlo, monospace';
-      rightCtx.fillText('KAPITEL & DRAMATURGIE', 128, 128);
+      rightCtx.fillStyle = 'rgba(122, 108, 94, 0.75)';
+      rightCtx.font = '500 15px ui-monospace, SFMono-Regular, Menlo, monospace';
+      rightCtx.fillText('KAPITEL & DRAMATURGIE', padR, 118);
 
-      rightCtx.strokeStyle = 'rgba(110, 96, 80, 0.22)';
+      rightCtx.strokeStyle = 'rgba(110, 96, 80, 0.24)';
       rightCtx.lineWidth = 1.5;
       rightCtx.beginPath();
-      rightCtx.moveTo(128, 154);
-      rightCtx.lineTo(w - 110, 154);
+      rightCtx.moveTo(padR, 144);
+      rightCtx.lineTo(rightEdge, 144);
       rightCtx.stroke();
 
       const visibleChapters = chapters.slice(0, 8);
       visibleChapters.forEach((ch, idx) => {
-        const y = 228 + idx * 78;
+        const y = 216 + idx * 78;
         const weight = chapterWeights[ch.key] ?? 2;
 
-        rightCtx.fillStyle = 'rgba(136, 120, 102, 0.78)';
-        rightCtx.font = '500 19px ui-monospace, SFMono-Regular, Menlo, monospace';
-        rightCtx.fillText(String(idx + 1).padStart(2, '0'), 128, y);
+        rightCtx.fillStyle = 'rgba(136, 120, 102, 0.8)';
+        rightCtx.font = '500 16px ui-monospace, SFMono-Regular, Menlo, monospace';
+        rightCtx.fillText(String(idx + 1).padStart(2, '0'), padR, y);
 
         rightCtx.fillStyle = '#2A2520';
-        rightCtx.font = '400 30px Georgia, "Times New Roman", serif';
-        rightCtx.fillText(ch.label || ch.key, 184, y);
+        rightCtx.font = '400 25px Georgia, "Times New Roman", serif';
+        rightCtx.fillText(ch.label || ch.key, padR + 46, y);
 
         // Dotted leader + weight dots
-        rightCtx.strokeStyle = 'rgba(120, 106, 92, 0.18)';
+        rightCtx.strokeStyle = 'rgba(120, 106, 92, 0.2)';
         rightCtx.lineWidth = 1;
         rightCtx.beginPath();
-        rightCtx.moveTo(184, y + 20);
-        rightCtx.lineTo(w - 110, y + 20);
+        rightCtx.moveTo(padR + 46, y + 19);
+        rightCtx.lineTo(rightEdge, y + 19);
         rightCtx.stroke();
 
         for (let d = 0; d < 3; d++) {
           rightCtx.beginPath();
-          rightCtx.arc(w - 166 + d * 20, y - 8, 5, 0, Math.PI * 2);
+          rightCtx.arc(rightEdge - 46 + d * 17, y - 7, 4.5, 0, Math.PI * 2);
           rightCtx.fillStyle =
             d < weight
               ? weight === 3
                 ? '#B4563F'
                 : '#5C5248'
-              : 'rgba(140, 128, 114, 0.22)';
+              : 'rgba(140, 128, 114, 0.24)';
           rightCtx.fill();
         }
       });
 
       rightCtx.textAlign = 'center';
-      rightCtx.fillStyle = 'rgba(110, 98, 86, 0.55)';
-      rightCtx.font = '400 18px Georgia, serif';
-      rightCtx.fillText('— 05 —', w * 0.52, h - 74);
+      rightCtx.fillStyle = 'rgba(110, 98, 86, 0.58)';
+      rightCtx.font = '400 16px Georgia, serif';
+      rightCtx.fillText('— 05 —', w * 0.53, h - 68);
     }
 
     leftTexture.needsUpdate = true;
@@ -273,12 +339,12 @@ export function createOpenBookTexturePair() {
   }
 
   function getLayoutSlots(layout, w, h) {
-    const padX = 88;
-    const padTop = 120;
-    const padBot = 108;
+    const padX = 68;
+    const padTop = 114;
+    const padBot = 104;
     const innerW = w - padX * 2;
     const innerH = h - padTop - padBot;
-    const gap = 24;
+    const gap = 20;
 
     if (layout === 'threeUp') {
       const topH = innerH * 0.54;
@@ -302,12 +368,12 @@ export function createOpenBookTexturePair() {
     if (layout === 'stacked') {
       const halfH = (innerH - gap) / 2;
       return [
-        [padX + 24, padTop, innerW - 48, halfH],
-        [padX + 24, padTop + halfH + gap, innerW - 48, halfH],
+        [padX + 18, padTop, innerW - 36, halfH],
+        [padX + 18, padTop + halfH + gap, innerW - 36, halfH],
       ];
     }
     // fullPage editorial matted plate
-    return [[padX + 18, padTop + 16, innerW - 36, innerH - 32]];
+    return [[padX + 12, padTop + 16, innerW - 24, innerH - 32]];
   }
 
   /**
@@ -318,26 +384,26 @@ export function createOpenBookTexturePair() {
     if (!spreadPreview) return;
     const beat = spreadPreview.beat || 0;
     activeSpreadBeat = beat;
-    const w = size;
-    const h = size;
+    const w = width;
+    const h = height;
 
     const paintPage = (ctx, tex, side, photosList, layout, pageNum) => {
-      paintCottonPaperBase(ctx, w, h, side);
+      ctx.drawImage(side === 'left' ? leftBase : rightBase, 0, 0);
 
       // Subtle chapter folio header
       ctx.textAlign = side === 'left' ? 'left' : 'right';
-      ctx.fillStyle = 'rgba(116, 102, 88, 0.72)';
-      ctx.font = '500 17px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = 'rgba(116, 102, 88, 0.74)';
+      ctx.font = '500 15px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.fillText(
         String(spreadPreview.chapter || 'FOLIO').toUpperCase(),
-        side === 'left' ? 88 : w - 88,
+        side === 'left' ? 68 : w - 68,
         74
       );
 
       // Page number footer
       ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(110, 98, 86, 0.55)';
-      ctx.font = '400 18px Georgia, serif';
+      ctx.fillStyle = 'rgba(110, 98, 86, 0.58)';
+      ctx.font = '400 16px Georgia, serif';
       ctx.fillText(`— ${String(pageNum).padStart(2, '0')} —`, w * 0.5, h - 52);
 
       const slots = getLayoutSlots(layout, w, h);

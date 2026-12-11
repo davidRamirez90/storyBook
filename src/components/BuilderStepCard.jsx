@@ -74,7 +74,7 @@ export default function BuilderStepCard({
 
   return (
     <aside
-      className={`fixed left-4 right-4 sm:right-auto sm:left-5 lg:left-7 bottom-4 sm:bottom-5 lg:bottom-7 z-30 sm:w-[316px] lg:w-[356px] p-4 lg:p-5 bg-[#FAF8F4]/80 backdrop-blur-xl border border-white/55 ring-1 ring-black/8 rounded-2xl shadow-[0_18px_46px_rgba(28,22,16,0.16)] transition-all duration-400 space-y-3 ${
+      className={`fixed left-4 right-4 sm:right-auto sm:left-5 lg:left-7 bottom-4 sm:bottom-5 lg:bottom-7 z-30 sm:w-[316px] lg:w-[356px] p-4 lg:p-5 bg-[#FAF8F4]/84 backdrop-blur-xl border border-white/60 ring-1 ring-black/8 rounded-2xl shadow-[0_20px_48px_rgba(28,22,16,0.18),inset_0_1px_0_rgba(255,255,255,0.78)] transition-all duration-400 space-y-3 ${
         readerPhase !== 'closed' ? 'opacity-0 pointer-events-none translate-y-3' : 'opacity-100'
       }`}
     >
@@ -146,15 +146,15 @@ export default function BuilderStepCard({
           {activeStage === 0 && (
             <>
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#7A7369]">
+                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#6B645B]">
                   Schritt 01 · Widmung &amp; Titel
                 </span>
-                <span className="font-mono text-[10px] text-[#8A837A]">{stepBadge}</span>
+                <span className="font-mono text-[10px] text-[#7A7369]">{stepBadge}</span>
               </div>
 
               <div className="space-y-2.5">
                 <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-[0.15em] text-[#7A7369]">
+                  <label className="block font-mono text-[10px] uppercase tracking-[0.15em] text-[#6B645B]">
                     Buchtitel
                   </label>
                   <input
@@ -171,7 +171,7 @@ export default function BuilderStepCard({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-[0.15em] text-[#7A7369]">
+                  <label className="block font-mono text-[10px] uppercase tracking-[0.15em] text-[#6B645B]">
                     Widmung auf der ersten Seite
                   </label>
                   <textarea
@@ -207,10 +207,10 @@ export default function BuilderStepCard({
           {activeStage === 1 && (
             <>
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#7A7369]">
+                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#6B645B]">
                   Schritt 02 · Geschichte &amp; Kapitel
                 </span>
-                <span className="font-mono text-[10px] text-[#8A837A]">{stepBadge}</span>
+                <span className="font-mono text-[10px] text-[#7A7369]">{stepBadge}</span>
               </div>
 
               <div className="space-y-2">
@@ -356,10 +356,10 @@ export default function BuilderStepCard({
           {activeStage === 2 && (
             <>
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#7A7369]">
+                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#6B645B]">
                   Schritt 03 · Fotos sammeln
                 </span>
-                <span className="font-mono text-[10px] text-[#8A837A]">{stepBadge}</span>
+                <span className="font-mono text-[10px] text-[#7A7369]">{stepBadge}</span>
               </div>
 
               <div className="space-y-1">
@@ -471,10 +471,10 @@ export default function BuilderStepCard({
           {activeStage === 3 && (
             <>
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#7A7369]">
+                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#6B645B]">
                   Schritt 04 · Kuratierung &amp; Triage
                 </span>
-                <span className="font-mono text-[10px] text-[#8A837A]">{stepBadge}</span>
+                <span className="font-mono text-[10px] text-[#7A7369]">{stepBadge}</span>
               </div>
 
               <div className="space-y-1">
@@ -564,10 +564,10 @@ export default function BuilderStepCard({
           {activeStage === 4 && (
             <>
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#7A7369]">
+                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#6B645B]">
                   Schritt 05 · Einband &amp; Prägung
                 </span>
-                <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-white/80 border border-black/8 text-[#3E3934]">
+                <span className="font-mono text-[10px] px-2.5 py-0.5 rounded-full bg-white/85 border border-black/8 text-[#3E3934] whitespace-nowrap shrink-0">
                   {activeBinding.formatLabel}
                 </span>
               </div>
@@ -712,10 +712,10 @@ export default function BuilderStepCard({
           {activeStage === 5 && (
             <>
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#7A7369]">
+                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#6B645B]">
                   Schritt 06 · Fertige Ausgabe
                 </span>
-                <span className="font-mono text-[10px] text-[#8A837A]">{stepBadge}</span>
+                <span className="font-mono text-[10px] text-[#7A7369]">{stepBadge}</span>
               </div>
 
               <div className="space-y-1">

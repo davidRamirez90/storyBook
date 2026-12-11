@@ -65,6 +65,53 @@ export function createBoundCoverTextureSet() {
   spineMap.colorSpace = THREE.SRGBColorSpace;
   spineMap.anisotropy = 8;
 
+  // Roughness mask: matte bookcloth (white) vs. burnished foil (dark) so foil glints crisply
+  const frontRoughCanvas = document.createElement('canvas');
+  frontRoughCanvas.width = size;
+  frontRoughCanvas.height = size;
+  const rCtx = frontRoughCanvas.getContext('2d');
+  const frontRoughMap = new THREE.CanvasTexture(frontRoughCanvas);
+  frontRoughMap.anisotropy = 8;
+
+  // Bump: woven bookcloth + debossed (pressed-in) typography for real blind / foil stamping relief
+  const frontBumpCanvas = document.createElement('canvas');
+  frontBumpCanvas.width = size;
+  frontBumpCanvas.height = size;
+  const bCtx = frontBumpCanvas.getContext('2d');
+  const frontBumpMap = new THREE.CanvasTexture(frontBumpCanvas);
+  frontBumpMap.anisotropy = 8;
+
+  // Pre-baked linen weave (built once; re-used on every title keystroke)
+  const weaveCanvas = document.createElement('canvas');
+  weaveCanvas.width = size;
+  weaveCanvas.height = size;
+  {
+    const wCtx = weaveCanvas.getContext('2d');
+    wCtx.fillStyle = '#808080';
+    wCtx.fillRect(0, 0, size, size);
+    let seed = 7741;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    const step = 3;
+    for (let y = 0; y < size; y += step) {
+      for (let x = 0; x < size; x += step) {
+        const over = ((x / step) + (y / step)) % 2 === 0;
+        const v = Math.max(96, Math.min(160, (over ? 142 : 114) + Math.round((rnd() - 0.5) * 18)));
+        wCtx.fillStyle = `rgb(${v},${v},${v})`;
+        if (over) wCtx.fillRect(x, y, step, step - 1);
+        else wCtx.fillRect(x, y, step - 1, step);
+      }
+    }
+    // Occasional slub threads typical of hand-woven bookcloth
+    for (let i = 0; i < 65; i++) {
+      const yy = rnd() * size;
+      wCtx.fillStyle = `rgba(${rnd() > 0.5 ? '255,255,255' : '0,0,0'},0.05)`;
+      wCtx.fillRect(0, yy, size, 1 + rnd() * 1.4);
+    }
+  }
+
   function render({ binding, foilId = 'gold', storyTitle = 'UNSERE GESCHICHTE', subtitle = '2026' }) {
     const foil = FOIL_FINISHES.find((f) => f.id === foilId) || FOIL_FINISHES[0];
     const baseHex = binding?.coverBg || '#B4563F';
@@ -98,24 +145,52 @@ export function createBoundCoverTextureSet() {
     // Draw foil / debossed typography onto both albedo & metalness mask
     const titleUpper = (storyTitle || 'UNSERE GESCHICHTE').trim().toUpperCase();
     const centerX = size * 0.525;
+    const aspect = (binding?.bookWidth3D || 0.23) / (binding?.bookHeight3D || 0.29);
 
-    const drawTypography = (ctx, color, isMask) => {
+    const drawTypography = (ctx, color, isMask, { onlyBorder = false } = {}) => {
       ctx.save();
       ctx.textAlign = 'center';
       ctx.fillStyle = color;
       ctx.strokeStyle = color;
 
-      // Subtle embossed border for classic editions
+      // Subtle embossed border / ornament per binding style
       if (binding?.id === 'cobalt' || binding?.id === 'ivory') {
         ctx.lineWidth = isMask ? 3 : 2;
         ctx.globalAlpha = isMask ? 0.55 : 0.45;
         ctx.strokeRect(112, 92, size - 196, size - 184);
         ctx.globalAlpha = 1;
+      } else if (binding?.id === 'vermilion') {
+        // Recessed blind-debossed exhibition window panel (only on albedo & bump, not bright foil)
+        if (!isMask) {
+          ctx.fillStyle = 'rgba(42, 16, 10, 0.09)';
+          ctx.fillRect(centerX - 245, size * 0.53, 490, 250);
+          ctx.strokeStyle = 'rgba(42, 16, 10, 0.22)';
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(centerX - 245, size * 0.53, 490, 250);
+        }
+        ctx.fillStyle = color;
+        ctx.strokeStyle = color;
+      } else if (binding?.id === 'terracotta' || binding?.id === 'forest') {
+        // Fine blind fillet hairline perimeter
+        ctx.lineWidth = 1.6;
+        ctx.globalAlpha = isMask ? 0.36 : 0.18;
+        ctx.strokeRect(98, 72, size - 166, size - 144);
+        ctx.globalAlpha = 1;
       }
 
+      if (onlyBorder) {
+        ctx.restore();
+        return;
+      }
+
+      // Compensate horizontal aspect so serif letterforms render at true 1:1 proportions across 4:5, 1:1, and 3:4
+      ctx.translate(centerX, 0);
+      ctx.scale(1 / aspect, 1);
+      ctx.translate(-centerX, 0);
+
       // Main Title
-      ctx.font = '400 66px Georgia, "Times New Roman", serif';
-      const lines = wrapTitle(ctx, titleUpper, size * 0.72);
+      ctx.font = '400 62px Georgia, "Times New Roman", serif';
+      const lines = wrapTitle(ctx, titleUpper, size * 0.68 * aspect);
       const startY = size * 0.36;
       lines.forEach((line, idx) => {
         if (!isMask && foil.isBlind) {
@@ -127,20 +202,20 @@ export function createBoundCoverTextureSet() {
           ctx.shadowOffsetY = 2;
           ctx.shadowBlur = 2;
         }
-        ctx.fillText(line, centerX, startY + idx * 78);
+        ctx.fillText(line, centerX, startY + idx * 74);
       });
 
       // Year / Subtitle
       ctx.shadowColor = 'transparent';
-      ctx.font = '400 34px Georgia, "Times New Roman", serif';
-      ctx.fillText(subtitle, centerX, startY + lines.length * 78 + 18);
+      ctx.font = '400 32px Georgia, "Times New Roman", serif';
+      ctx.fillText(subtitle, centerX, startY + lines.length * 74 + 16);
 
-      // Subtle bottom colophon dot/rule
+      // Subtle bottom colophon rule
       ctx.globalAlpha = isMask ? 0.65 : 0.55;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(centerX - 36, size * 0.84);
-      ctx.lineTo(centerX + 36, size * 0.84);
+      ctx.moveTo(centerX - 34, size * 0.84);
+      ctx.lineTo(centerX + 34, size * 0.84);
       ctx.stroke();
       ctx.restore();
     };
@@ -149,6 +224,20 @@ export function createBoundCoverTextureSet() {
     if (!foil.isBlind) {
       drawTypography(mCtx, '#EAEAEA', true);
     }
+
+    // Roughness: cloth stays fully matte; foil ~0.22 effective, blind deboss slightly burnished
+    rCtx.fillStyle = '#FFFFFF';
+    rCtx.fillRect(0, 0, size, size);
+    drawTypography(rCtx, foil.isBlind ? '#C4C4C4' : '#3C3C3C', true);
+
+    // Bump: weave everywhere, letterforms pressed into the board (soft shoulder via blur)
+    bCtx.drawImage(weaveCanvas, 0, 0);
+    bCtx.save();
+    bCtx.filter = 'blur(2px)';
+    drawTypography(bCtx, foil.isBlind ? '#161616' : '#323232', true);
+    bCtx.restore();
+    // Flat smooth floor inside the deboss (foil/blind die crushes the weave flat)
+    drawTypography(bCtx, foil.isBlind ? '#242424' : '#444444', true);
 
     // 3. Spine texture
     sCtx.fillStyle = spineHex;
@@ -173,14 +262,18 @@ export function createBoundCoverTextureSet() {
 
     frontMap.needsUpdate = true;
     frontMetalMap.needsUpdate = true;
+    frontRoughMap.needsUpdate = true;
+    frontBumpMap.needsUpdate = true;
     spineMap.needsUpdate = true;
   }
 
   function dispose() {
     frontMap.dispose();
     frontMetalMap.dispose();
+    frontRoughMap.dispose();
+    frontBumpMap.dispose();
     spineMap.dispose();
   }
 
-  return { frontMap, frontMetalMap, spineMap, render, dispose };
+  return { frontMap, frontMetalMap, frontRoughMap, frontBumpMap, spineMap, render, dispose };
 }
