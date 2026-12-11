@@ -20,13 +20,11 @@ import { BOOK_BINDINGS, FOIL_FINISHES } from '../scene/sceneConfig';
 
 export default function BuilderStepCard({
   activeStage,
-  readerPhase,
   bindingCraft,
   storyTitle,
   setStoryTitle,
   dedicationText,
   setDedicationText,
-  triggerTypingPulse,
   layer2Presets,
   activePresetId,
   handleSelectPreset,
@@ -61,10 +59,16 @@ export default function BuilderStepCard({
   enterFullScreen,
   handleExportJSON,
   glideToStage,
-  setGateHint,
   formatChapterLabel,
 }) {
-  const stepBadge = `${String(activeStage + 1).padStart(2, '0')} / 06`;
+  const [line, accent] = [
+    ['Deine Geschichte', 'in Bildern.'],
+    ['Was gehört', 'dazu?'],
+    ['Deine Fotos,', 'alle zusammen.'],
+    ['Was bleibt', 'in Erinnerung?'],
+    ['Der erste', 'Eindruck.'],
+    ['Dein Buch', 'ist fertig.'],
+  ][activeStage];
   const hasCurated = compiledBook.spreads.length > 0;
   const keptCount = Math.max(0, photos.length - culledCount);
   const uploadPct =
@@ -73,11 +77,8 @@ export default function BuilderStepCard({
       : 0;
 
   return (
-    <aside
-      className={`fixed left-4 right-4 sm:right-auto sm:left-5 lg:left-7 bottom-4 sm:bottom-5 lg:bottom-7 z-30 sm:w-[316px] lg:w-[356px] p-4 lg:p-5 bg-[#FAF8F4]/84 backdrop-blur-xl border border-white/60 ring-1 ring-black/8 rounded-2xl shadow-[0_20px_48px_rgba(28,22,16,0.18),inset_0_1px_0_rgba(255,255,255,0.78)] transition-all duration-400 space-y-3 ${
-        readerPhase !== 'closed' ? 'opacity-0 pointer-events-none translate-y-3' : 'opacity-100'
-      }`}
-    >
+    <aside className="editor">
+      <h1>{line}<br/><i>{accent}</i></h1>
       {bindingCraft.active ? (
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
@@ -145,13 +146,9 @@ export default function BuilderStepCard({
           {/* ZONE 1 — WIDMUNG & TITEL */}
           {activeStage === 0 && (
             <>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#6B645B]">
-                  Schritt 01 · Widmung &amp; Titel
-                </span>
-                <span className="font-mono text-[10px] text-[#7A7369]">{stepBadge}</span>
-              </div>
 
+
+              <p>Folio wählt Fotos für dein Buch aus und ordnet sie zu einer Geschichte. Wie soll sie heißen?</p>
               <div className="space-y-2.5">
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-[0.15em] text-[#6B645B]">
@@ -162,7 +159,6 @@ export default function BuilderStepCard({
                     value={storyTitle}
                     onChange={(e) => {
                       setStoryTitle(e.target.value);
-                      triggerTypingPulse();
                     }}
                     aria-label="Buchtitel"
                     placeholder="z. B. Unsere Geschichte"
@@ -179,7 +175,6 @@ export default function BuilderStepCard({
                     value={dedicationText}
                     onChange={(e) => {
                       setDedicationText(e.target.value);
-                      triggerTypingPulse();
                     }}
                     aria-label="Widmung"
                     placeholder="In Erinnerung an…"
@@ -191,13 +186,10 @@ export default function BuilderStepCard({
               <button
                 type="button"
                 disabled={!storyTitle.trim()}
-                onClick={() => {
-                  setGateHint('Wähle eine Vorlage oder beschreibe deine Kapitel');
-                  glideToStage(1, 2, 'Die Buchseite wird aufgeschlagen…');
-                }}
+                onClick={() => glideToStage(1, 2)}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-full bg-[#23201D] hover:bg-[#38332E] disabled:opacity-35 text-[#FAF8F4] text-xs font-medium tracking-wide transition-colors"
               >
-                <span>Weiter: Geschichte &amp; Kapitel</span>
+                <span>Geschichte gestalten</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </>
@@ -206,12 +198,7 @@ export default function BuilderStepCard({
           {/* ZONE 2 — GESCHICHTE & MOMENTE */}
           {activeStage === 1 && (
             <>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#6B645B]">
-                  Schritt 02 · Geschichte &amp; Kapitel
-                </span>
-                <span className="font-mono text-[10px] text-[#7A7369]">{stepBadge}</span>
-              </div>
+
 
               <div className="space-y-2">
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -223,7 +210,6 @@ export default function BuilderStepCard({
                         type="button"
                         onClick={() => {
                           handleSelectPreset(preset.id);
-                          triggerTypingPulse();
                         }}
                         className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
                           active
@@ -243,7 +229,6 @@ export default function BuilderStepCard({
                     value={storyPrompt}
                     onChange={(e) => {
                       setStoryPrompt(e.target.value);
-                      triggerTypingPulse();
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && storyPrompt.trim()) handleGenerateLayer2();
@@ -339,10 +324,7 @@ export default function BuilderStepCard({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setGateHint('Ziehe Fotos auf den Tisch oder lade 16 Beispielfotos');
-                    glideToStage(2, 2, 'Kamera schwenkt zum Fotostapel…');
-                  }}
+                  onClick={() => glideToStage(2, 2)}
                   className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-full bg-[#23201D] hover:bg-[#38332E] text-[#FAF8F4] text-xs font-medium tracking-wide transition-colors"
                 >
                   <span>Weiter: Fotos hinzufügen</span>
@@ -355,25 +337,20 @@ export default function BuilderStepCard({
           {/* ZONE 3 — FOTOS HOCHLADEN (WITH STREAMING UPLOAD PROGRESS) */}
           {activeStage === 2 && (
             <>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#6B645B]">
-                  Schritt 03 · Fotos sammeln
-                </span>
-                <span className="font-mono text-[10px] text-[#7A7369]">{stepBadge}</span>
-              </div>
+
 
               <div className="space-y-1">
                 <h2 className="font-serif text-lg lg:text-xl font-normal leading-tight text-[#23201D]">
                   {uploadProgress?.active
-                    ? `Lege Fotos auf den Stapel…`
+                    ? `Fotos werden geladen…`
                     : photos.length === 0
-                    ? 'Lege deine Fotos auf den Stapel.'
+                    ? 'Wähle deine Fotos aus.'
                     : `${photos.length} Fotos liegen bereit.`}
                 </h2>
                 <p className="text-[11px] text-[#5E5850] leading-relaxed">
                   {uploadProgress?.active
-                    ? `${uploadProgress.done} von ${uploadProgress.total} Fotos werden vorbereitet und auf dem Tisch gestapelt.`
-                    : 'Ziehe Bilder direkt auf den Tisch – die obersten Abzüge zeigen sofort deine Aufnahmen.'}
+                    ? `${uploadProgress.done} von ${uploadProgress.total} Fotos werden vorbereitet.`
+                    : photos.length ? 'Tippe auf die Fotos, um alle Aufnahmen zu sehen.' : 'Lade deine Bilder hoch oder probiere Folio mit der Beispielserie aus.'}
                 </p>
               </div>
 
@@ -454,10 +431,7 @@ export default function BuilderStepCard({
                 <button
                   type="button"
                   disabled={photos.length === 0 || uploadProgress?.active}
-                  onClick={() => {
-                    setGateHint('Starte die Kuratierung, um deine stärksten Aufnahmen auszuwählen');
-                    glideToStage(3, 3, 'Abzüge werden über den Tisch ausgebreitet…');
-                  }}
+                  onClick={() => glideToStage(3, 3)}
                   className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-full bg-[#B4563F] hover:bg-[#9E4732] disabled:opacity-35 text-white text-xs font-medium transition-colors"
                 >
                   <span>Weiter: Fotos kuratieren</span>
@@ -470,12 +444,7 @@ export default function BuilderStepCard({
           {/* ZONE 4 — FOTO-KURATIERUNG & TRIAGE (SINGLE CLEAR LINEAR ACTION) */}
           {activeStage === 3 && (
             <>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#6B645B]">
-                  Schritt 04 · Kuratierung &amp; Triage
-                </span>
-                <span className="font-mono text-[10px] text-[#7A7369]">{stepBadge}</span>
-              </div>
+
 
               <div className="space-y-1">
                 <h2 className="font-serif text-lg lg:text-xl font-normal leading-tight text-[#23201D]">
@@ -496,7 +465,7 @@ export default function BuilderStepCard({
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between font-mono text-[10px] text-[#6E685F]">
-                  <span>Auswahl-Strenge</span>
+                  <span>Strenge der Auswahl</span>
                   <span>{Math.round(bookConfig.cullThreshold * 100)}%</span>
                 </div>
                 <input
@@ -545,10 +514,7 @@ export default function BuilderStepCard({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setGateHint('Wähle Leinen, Format & Prägung – der 3D-Einband aktualisiert live');
-                        glideToStage(4, 4, 'Kamera neigt sich zum Einband & Leinen…');
-                      }}
+                      onClick={() => glideToStage(4, 4)}
                       className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-full bg-[#23201D] hover:bg-[#38332E] text-[#FAF8F4] text-xs font-medium transition-colors"
                     >
                       <span>Weiter: Einband &amp; Prägung</span>
@@ -565,7 +531,7 @@ export default function BuilderStepCard({
             <>
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#6B645B]">
-                  Schritt 05 · Einband &amp; Prägung
+                  Leinen &amp; Prägung
                 </span>
                 <span className="font-mono text-[10px] px-2.5 py-0.5 rounded-full bg-white/85 border border-black/8 text-[#3E3934] whitespace-nowrap shrink-0">
                   {activeBinding.formatLabel}
@@ -579,7 +545,6 @@ export default function BuilderStepCard({
                 <p className="text-[11px] text-[#5E5850]">{activeBinding.subtitle}</p>
               </div>
 
-              {/* Tactile Cloth Binding Swatches (synced 1:1 with 3D book & swatches) */}
               <div className="flex items-center gap-2 flex-wrap">
                 {BOOK_BINDINGS.map((b) => {
                   const selected = b.id === bookBindingId;
@@ -693,10 +658,7 @@ export default function BuilderStepCard({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setGateHint('Alle 6 Stationen freigeschaltet · Klicke das Buch zum Öffnen');
-                    glideToStage(5, 5, 'Dein gebundenes Buch ruht auf dem Tisch…');
-                  }}
+                  onClick={() => glideToStage(5, 5)}
                   className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-full text-xs font-medium transition-colors shadow-xs"
                   style={{
                     backgroundColor: activeBinding.buttonBg || activeBinding.coverBg,
@@ -713,19 +675,14 @@ export default function BuilderStepCard({
           {/* ZONE 6 — FERTIGES GEBUNDENES BUCH */}
           {activeStage === 5 && (
             <>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#6B645B]">
-                  Schritt 06 · Fertige Ausgabe
-                </span>
-                <span className="font-mono text-[10px] text-[#7A7369]">{stepBadge}</span>
-              </div>
+
 
               <div className="space-y-1">
                 <h2 className="font-serif text-lg lg:text-xl font-normal leading-tight text-[#23201D]">
                   {storyTitle || 'Ohne Titel'}
                 </h2>
                 <p className="text-[11px] text-[#5E5850] leading-relaxed">
-                  {compiledBook.spreads.length} Doppelseiten · {compiledBook.stats.placed} kuratierte Tafeln · {activeBinding.name}. Klicke auf das Buch, um darin zu blättern.
+                  {compiledBook.spreads.length} Doppelseiten · {compiledBook.stats.placed} Fotos · {activeBinding.name}. Tippe auf die erste Doppelseite, um weiterzulesen.
                 </p>
               </div>
 

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folio · The contact sheet</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eeeae1;color:#282621;font:16px Arial,sans-serif}
+header,footer{position:fixed;left:5%;right:5%;display:flex;align-items:center;justify-content:space-between;z-index:3}
+header{top:3vh;border-bottom:1px solid #28262138;padding-bottom:1.6vh}
+strong{font: bold 36px Georgia;letter-spacing:-3px}
+small,footer,aside{font:11px monospace;text-transform:uppercase;letter-spacing:.11em}
+footer{bottom:4vh}
+i,aside{color:#a63a22}
+progress{width:37%;height:2px;border:none;background:#ccc5b9}
+progress::-webkit-progress-bar{background:#ccc5b9}
+progress::-webkit-progress-value{background:#a63a22}
+section{height:100svh;display:flex;flex-direction:column;justify-content:center;align-items:start;padding-left:6vw;width:42%}
+h1{font:normal min(6vw,10vh)/.97 Georgia;letter-spacing:-.06em;margin:.32em 0}
+p{line-height:1.6;max-width:320px;margin:0 0 24px;color:#58544b}
+button{border:none;background:#272721;color:white;padding:15px 23px;font:14px Arial;cursor:pointer;border-radius:30px}
+button:hover{background:#a63a22}
+figure{position:fixed;margin:0;top:50%;left:70%;transform:translate(-50%,-50%);width:min(54vw,88vh);aspect-ratio:1.4;pointer-events:none}
+img,article{position:absolute;background:#fffdf7;box-shadow:0 2px 3px #31241520,0 13px 22px -7px #31241540}
+img{object-fit:cover}
+article{inset:5% 0}
+article:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 45%,#44352622 49.8%,#44352644 50%,transparent 54%)}
+@media(max-width:740px){
+figure{top:30svh;left:50%;width:min(90vw,48svh)}
+section{width:100%;padding:51svh 7vw 8svh}
+h1{font-size:min(12vw,6svh)}
+p{font-size:14px;margin-bottom:12px;line-height:1.4}
+strong{font-size:28px}
+small,footer,aside{font-size:10px}
+footer{bottom:2svh}
+}
+</style>
+<header><strong>Folio<i>.</i></strong><small>Wedding &nbsp; / &nbsp; Sample edition</small></header>
+<figure aria-label="Wedding photographs arranged as prints, a contact sheet and a book"><article></article></figure>
+<main>
+<section><aside>01 &nbsp; The collection</aside><h1>Bring the<br><i>whole day.</i></h1>
+<p>Start with every photo, even the near misses. You can decide what matters once you see them together.</p>
+<button>Explore 9 photos ↓</button></section>
+<section><aside>02 &nbsp; The contact sheet</aside><h1>What stays<br><i>with you?</i></h1>
+<p>Three moments for the opening spread. The courtyard, the walk down the aisle, and a quiet minute under the olive trees.</p>
+<button>See them on paper ↓</button></section>
+<section><aside>03 &nbsp; The first spread</aside><h1>Give it<br><i>room.</i></h1>
+<p id="caption">Two small frames set the scene. The portrait gets a page of its own.</p>
+<button>Try one wide photo</button></section>
+</main>
+<footer><span>Folio / 01</span><progress max="2"></progress><span>Scroll ↓</span></footer>
+<script>
+const photos = ['brautstrauss_ringe','innenhof_tafel','trauung_gang','portrait_oliven','empfang_terrasse','reden_kerzenlicht','abendlicht_huegel','tanz_lichterketten','geluebde_details']
+const stage = document.querySelector('figure')
+const paper = document.querySelector('article')
+const sections = document.querySelectorAll('section')
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const prints = photos.map((name,i)=>{
+  const photo = new Image()
+  photo.src = 'public/samples/w0'+(i+1)+'_'+name+'.jpg'
+  photo.alt = ['Bouquet','Courtyard','Ceremony','Portrait','Toast','Speech','Sunset walk','Dance','Vows'][i]
+  photo.style.zIndex = [2,6,7,9,3,4,8,5,1][i]
+  stage.append(photo)
+  return photo
+})
+// Each frame specifies left, top, width, height, rotation and opacity.
+const pile = [[16,13,-14],[4,21,-12],[47,9,11],[26,24,-4],[29,14,4],[32,26,8],[42,44,12],[10,40,-9],[15,26,6]]
+const spread = {1:[9,13,32,34,0,1],2:[9,52,32,34,0,1],3:[50,5,50,90,0,1]}
+let wide = false
+function draw(){
+  const position = Math.min(2,Math.max(0,scrollY/sections[1].offsetTop))
+  const step = Math.round(position)
+  const t = reduced.matches ? step : position
+  document.querySelector('progress').value = position
+  document.querySelector('footer span').textContent = 'Folio / 0'+(step+1)
+  document.querySelector('footer span:last-child').textContent = step===2?'Scroll ↑':'Scroll ↓'
+  paper.style.opacity = Math.max(0,t-1)
+  paper.style.zIndex = wide ? 10 : 0
+  paper.style.background = wide ? 'url('+prints[6].src+') center/cover' : ''
+  prints.forEach((photo,i)=>{
+    const [x,y,a] = pile[i]
+    const start = [x,y,49,51,a,1]
+    const grid = [1+i%3*33,1+Math.floor(i/3)*33,31,31,0,spread[i]?1:.33]
+    const end = spread[i] || [grid[0],grid[1],31,31,0,0]
+    const [l,b,w,h,r,o] = grid.map((v,j)=>v+(t<1?start[j]-v:end[j]-v)*Math.abs(t-1))
+    Object.assign(photo.style,{left:l+'%',top:b+'%',width:w+'%',height:h+'%',transform:'rotate('+r+'deg)',opacity:o,
+      padding:Math.max(0,Math.min(1,2-t))+'%',boxShadow:t>=1?'none':''})
+  })
+}
+document.querySelectorAll('button').forEach((button,i)=>button.onclick=()=>{
+  if(i<2) return sections[i+1].scrollIntoView({behavior:reduced.matches?'instant':'smooth'})
+  wide=!wide
+  button.textContent=wide?'Back to three photos':'Try one wide photo'
+  document.querySelector('#caption').textContent=wide?'Or open with the walk at sunset. Let the landscape stretch across both pages.':'Two small frames set the scene. The portrait gets a page of its own.'
+  draw()
+})
+addEventListener('scroll',draw)
+addEventListener('resize',draw)
+draw()
+</script>
+</html>

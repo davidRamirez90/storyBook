@@ -6,13 +6,12 @@ import {
   runStageBProofCritic,
 } from './refinementEngine';
 import { assessPhotoCulling, DEFAULT_CULL_THRESHOLD, getNoulYesProb } from './photoCulling.js';
-import BookbindingStage from './scene/BookbindingStage';
+import { ContactSheet, Cover } from './components/ContactSheet';
+import './folio.css';
 import BuilderStepCard from './components/BuilderStepCard';
 import {
   BOOK_BINDINGS,
   FOIL_FINISHES,
-  ZONE_LABELS,
-  ZONE_T,
 } from './scene/sceneConfig';
 import {
   BookOpen,
@@ -1985,72 +1984,20 @@ export function compilePhotoBook(
 }
 
 // ============================================================================
-// 8. MAIN APPLICATION COMPONENT (REAL-TIME 3D BOOKBINDING TABLETOP STAGE)
-// ============================================================================
-const STAGE_T = ZONE_T;
-const STAGE_LABELS = ZONE_LABELS;
-
-// Radial scatter targets around the evolving book on the pinned 100vh stage
-// Tabletop-bounded scatter coordinates in 1344x756 scene units around the sunlit travertine center (0.565, 0.595)
-// Kept cleanly between the left loupe/envelopes and right rangefinder camera, strictly inside table edges!
-const SCATTER_VECTORS = [
-  { tx: -175, ty: -62, rot: -10, depth: 0.95 },
-  { tx: 168, ty: -68, rot: 9, depth: 0.90 },
-  { tx: 205, ty: 18, rot: -7, depth: 1.0 },
-  { tx: 148, ty: 94, rot: 11, depth: 0.92 },
-  { tx: -162, ty: 88, rot: -8, depth: 0.88 },
-  { tx: -205, ty: 14, rot: 7, depth: 0.98 },
-  { tx: -18, ty: -92, rot: -4, depth: 0.85 },
-  { tx: 28, ty: 102, rot: 6, depth: 0.90 },
-  { tx: -102, ty: -86, rot: 10, depth: 0.92 },
-  { tx: 96, ty: 86, rot: -9, depth: 0.90 },
-];
-
-const SHEET_SEEDS = [
-  { ox: -32, oy: 22, r: -7 },
-  { ox: 26, oy: -18, r: 6 },
-  { ox: -14, oy: -10, r: -3 },
-];
-
+// 8. Photo book builder
+const STAGE_LABELS = ['Titel', 'Geschichte', 'Fotos', 'Auswahl', 'Einband', 'Buch'];
 const lerp = (a, b, k) => a + (b - a) * k;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const smoothstep = (e0, e1, x) => {
-  const k = clamp((x - e0) / (e1 - e0), 0, 1);
-  return k * k * (3 - 2 * k);
-};
 
 export default function App() {
-  // Gated Continuous Progress State (t in [0, 1], driven by process gates + wheel across 6 3D zones)
+
   const [activeStage, setActiveStage] = useState(0); // 0=Widmung, 1=Geschichte, 2=Fotos, 3=Auswahl, 4=Einband, 5=Buch
   const [unlockedStage, setUnlockedStage] = useState(1); // Widmung & Geschichte unlocked from start
-  const [gateHint, setGateHint] = useState('Gib Titel & Widmung ein — sie erscheinen live auf der Buchseite');
-  const [transitionWhisper, setTransitionWhisper] = useState(null);
+  const journey = useRef(null);
   const [bookBindingId, setBookBindingId] = useState('vermilion');
   const [foilFinishId, setFoilFinishId] = useState('gold');
-  const [dedicationText, setDedicationText] = useState('In Erinnerung an…');
-  const sceneStateRef = useRef({
-    targetU: 0,
-    currentU: 0,
-    pointerX: 0,
-    pointerY: 0,
-    smoothPointerX: 0,
-    smoothPointerY: 0,
-    typingPulse: 0,
-    uploadPulse: 0,
-    glideTrigger: 0,
-    manualScrollActive: false,
-    composingSpreadTarget: 0,
-    bookOpenTarget: 0,
-    bookOpenCurrent: 0,
-  });
-  const triggerTypingPulse = useCallback(() => {
-    sceneStateRef.current.typingPulse = 1;
-  }, []);
-  const [carouselDragPx, setCarouselDragPx] = useState(0);
-  const carouselDragPxRef = useRef(0);
-  const carouselDragStartXRef = useRef(null);
-  const carouselWheelLockRef = useRef(0);
-  const activeStageRef = useRef(0);
+  const [dedicationText, setDedicationText] = useState('');
+
   const [printTrayOpen, setPrintTrayOpen] = useState(false);
   const [chaptersExpanded, setChaptersExpanded] = useState(false);
   const [isDragActive, setIsDragActive] = useState(false);
@@ -2069,52 +2016,7 @@ export default function App() {
     culledCount: 0,
   });
 
-  // Refs for zero-rerender 60fps pinned-stage animation
-  const targetTRef = useRef(0);
-  const currentTRef = useRef(0);
   const unlockedStageRef = useRef(1);
-  const isFullScreenRef = useRef(false);
-  const studioOpenRef = useRef(false);
-  const printTrayOpenRef = useRef(false);
-  const bindingCraftRef = useRef({
-    active: false,
-    targetProgress: 0,
-    visualProgress: 0,
-    startWrap: 1,
-    startSheetFade: 0,
-  });
-
-  const surfConcreteRef = useRef(null);
-  const surfStudioRef = useRef(null);
-  const surfRoomRef = useRef(null);
-  const surfTableRef = useRef(null);
-  const stage4TrayRef = useRef(null);
-  const stage4CandleRef = useRef(null);
-  const stage4MotionRef = useRef({ px: 0, py: 0, panX: 0, panY: 0, stagePos: 0, scale: 1.02 });
-  const [stage4WebglReady, setStage4WebglReady] = useState(false);
-  const stage4WebglReadyRef = useRef(false);
-  const handleStage4WebglReady = useCallback((ready) => {
-    stage4WebglReadyRef.current = ready;
-    setStage4WebglReady(ready);
-  }, []);
-  const sunbeamsRef = useRef(null);
-  const dappledShadowRef = useRef(null);
-  const candleGlowRef = useRef(null);
-  const bookShadowRef = useRef(null);
-  const objectAnchorRef = useRef(null);
-  const sheetRefs = useRef([]);
-  const sheetTopRef = useRef(null);
-  const unboundFrontLeafRef = useRef(null);
-  const curateDeckRef = useRef(null);
-  const hardcoverRef = useRef(null);
-  const loosePrintRefs = useRef([]);
-  const progressBarRef = useRef(null);
-
-  // Refs for continuous 60fps organic Open/Close Book choreography (no boxy step timers!)
-  const openAnimRafRef = useRef(null);
-  const openBackdropRef = useRef(null);
-  const openBookRigRef = useRef(null);
-  const openBookLeafRef = useRef(null);
 
   // Out-of-the-way Advanced Studio Drawer ('api' | 'schema' | 'logs')
   const [studioOpen, setStudioOpen] = useState(false);
@@ -2194,26 +2096,11 @@ export default function App() {
   const [currentSpreadIdx, setCurrentSpreadIdx] = useState(0);
   const [viewMode, setViewMode] = useState('spread'); // 'spread' | 'flatplan'
   const [showArtDirectorOverlay, setShowArtDirectorOverlay] = useState(false);
-  // Physical 3D Book Open/Close Transition ('closed' | 'lifting' | 'centered' | 'opening' | 'open' | 'closing_cover' | 'returning')
+
   const [readerPhase, setReaderPhase] = useState('closed');
-  const [bookTransitionGeom, setBookTransitionGeom] = useState(null);
-  const readerTimersRef = useRef([]);
+
   const isFullScreen = readerPhase === 'open';
   const touchStartXRef = useRef(null);
-
-  // Keep refs in sync for the 60fps loop & wheel listener
-  useEffect(() => {
-    unlockedStageRef.current = unlockedStage;
-  }, [unlockedStage]);
-  useEffect(() => {
-    isFullScreenRef.current = readerPhase !== 'closed';
-  }, [readerPhase]);
-  useEffect(() => {
-    studioOpenRef.current = studioOpen;
-  }, [studioOpen]);
-  useEffect(() => {
-    printTrayOpenRef.current = printTrayOpen;
-  }, [printTrayOpen]);
 
   const activeBindingIndex = useMemo(() => {
     const idx = BOOK_BINDINGS.findIndex((b) => b.id === bookBindingId);
@@ -2222,32 +2109,14 @@ export default function App() {
 
   const activeBinding = BOOK_BINDINGS[activeBindingIndex] || BOOK_BINDINGS[0];
 
-  const [stackDealAnim, setStackDealAnim] = useState(null);
-  const stackDealTimerRef = useRef(null);
-
-  const triggerStackDeal = useCallback((outgoingBinding, dir) => {
-    if (!outgoingBinding) return;
-    if (stackDealTimerRef.current) clearTimeout(stackDealTimerRef.current);
-    setStackDealAnim({ binding: outgoingBinding, dir, id: Date.now() });
-    stackDealTimerRef.current = setTimeout(() => {
-      setStackDealAnim(null);
-      stackDealTimerRef.current = null;
-    }, 640);
-  }, []);
-
   const stepBindingCarousel = useCallback((delta) => {
     setBookBindingId((curId) => {
       const idx = BOOK_BINDINGS.findIndex((b) => b.id === curId);
       const safeIdx = idx >= 0 ? idx : 0;
-      triggerStackDeal(BOOK_BINDINGS[safeIdx], delta >= 0 ? 1 : -1);
       const nextIdx = (safeIdx + delta + BOOK_BINDINGS.length) % BOOK_BINDINGS.length;
       return BOOK_BINDINGS[nextIdx].id;
     });
-  }, [triggerStackDeal]);
-
-  useEffect(() => {
-    activeStageRef.current = activeStage;
-  }, [activeStage]);
+  }, []);
 
   // Keyboard Left/Right arrows cycle the book binding on Zone 5 (Einband)
   useEffect(() => {
@@ -2271,80 +2140,26 @@ export default function App() {
     return set;
   }, [photos, bookConfig.cullThreshold]);
 
-  const glideToStage = useCallback((stageIdx, unlockUpTo = null, whisper = null) => {
+  const glideToStage = useCallback((stageIdx, unlockUpTo = null) => {
     if (typeof unlockUpTo === 'number') {
       const nextUnlock = Math.max(unlockedStageRef.current, unlockUpTo);
       unlockedStageRef.current = nextUnlock;
       setUnlockedStage(nextUnlock);
     }
-    if (whisper) {
-      setTransitionWhisper(whisper);
-      setTimeout(() => setTransitionWhisper((cur) => (cur === whisper ? null : cur)), 1500);
-    }
-    const maxStage = unlockedStageRef.current;
-    const clampedStage = Math.max(0, Math.min(stageIdx, maxStage));
-    const targetU = STAGE_T[clampedStage];
-    targetTRef.current = targetU;
-    sceneStateRef.current.targetU = targetU;
-    sceneStateRef.current.glideTrigger = (sceneStateRef.current.glideTrigger || 0) + 1;
+    const index = Math.min(stageIdx, unlockedStageRef.current);
+    requestAnimationFrame(() => {
+      const rail = journey.current;
+      if (rail) rail.scrollTo({ top: index * rail.clientHeight,
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    });
   }, []);
 
-  // ============================================================================
-  // 6-ZONE CONTINUOUS 3D CAMERA SPLINE & SCROLL SYNC LOOP
-  // ============================================================================
-  useEffect(() => {
-    let rafId = null;
-    let lastStage = 0;
-
-    const onWheel = (e) => {
-      if (isFullScreenRef.current || studioOpenRef.current || printTrayOpenRef.current || bindingCraftRef.current.active) return;
-      if (e.target.closest?.('[data-scrollable="true"]')) return;
-      const maxT = STAGE_T[unlockedStageRef.current];
-      const next = targetTRef.current + e.deltaY * 0.00036;
-      if (next > maxT + 0.004 && unlockedStageRef.current < STAGE_T.length - 1) {
-        const msgs = [
-          'Gib deinem Buch einen Titel & eine Widmung ein',
-          'Wähle eine Vorlage oder klicke weiter zu deinen Fotos',
-          'Füge Fotos hinzu oder teste die 16 Beispielfotos',
-          'Starte die Foto-Kuratierung oder wähle deinen Einband',
-          'Klicke auf Buch binden, um deine fertige Ausgabe zu erstellen',
-        ];
-        setGateHint(msgs[unlockedStageRef.current] || 'Schließe diesen Schritt ab, um fortzufahren');
-      } else if (unlockedStageRef.current >= STAGE_T.length - 1) {
-        setGateHint('Alle 6 Stationen freigeschaltet · Scrolle frei über den Ateliertisch');
-      }
-      const clamped = clamp(next, 0, maxT);
-      targetTRef.current = clamped;
-      sceneStateRef.current.targetU = clamped;
-      sceneStateRef.current.manualScrollActive = true;
-    };
-
-    const tick = () => {
-      rafId = requestAnimationFrame(tick);
-      // Sync targetTRef into 3D camera spline and read back damped progress
-      sceneStateRef.current.targetU = targetTRef.current;
-      const t = sceneStateRef.current.currentU;
-      currentTRef.current = t;
-
-      const stage = clamp(Math.round(t * (STAGE_T.length - 1)), 0, STAGE_T.length - 1);
-      if (stage !== lastStage) {
-        lastStage = stage;
-        setActiveStage(stage);
-      }
-
-      if (progressBarRef.current) {
-        progressBarRef.current.style.transform = `scaleX(${clamp(t, 0.03, 1).toFixed(4)})`;
-      }
-    };
-
-    window.addEventListener('wheel', onWheel, { passive: true });
-    rafId = requestAnimationFrame(tick);
-
-    return () => {
-      window.removeEventListener('wheel', onWheel);
-      if (rafId) cancelAnimationFrame(rafId);
-    };
-  }, []);
+  const syncScroll = (event) => {
+    const rail = event.currentTarget;
+    const position = rail.scrollTop / rail.clientHeight;
+    setActiveStage(clamp(Math.round(position), 0, unlockedStageRef.current));
+    rail.style.setProperty('--position', position);
+  };
 
   const showToast = useCallback((message, type = 'info') => {
     setToast({ message, type });
@@ -2407,136 +2222,12 @@ export default function App() {
     }
   }, [compiledBook.spreads.length, currentSpreadIdx]);
 
-  const clearReaderTimers = useCallback(() => {
-    readerTimersRef.current.forEach((id) => clearTimeout(id));
-    readerTimersRef.current = [];
-    if (openAnimRafRef.current) {
-      cancelAnimationFrame(openAnimRafRef.current);
-      openAnimRafRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => () => clearReaderTimers(), [clearReaderTimers]);
-
-  const computeBookTransitionGeom = useCallback(() => {
-    const vw = window.innerWidth || 1440;
-    const vh = window.innerHeight || 810;
-    const horizontalPad = vw >= 768 ? 112 : 24;
-    const verticalPad = vw >= 640 ? 152 : 132;
-    const spreadRatio = activeBinding.spreadRatio || 1.6;
-    const spreadW = Math.max(300, Math.min(vw - horizontalPad, (vh - verticalPad) * spreadRatio));
-    const spreadH = spreadW / spreadRatio;
-    const halfW = spreadW / 2;
-
-    // Exact match to Stage 04 objectAnchorRef resting pose using coverScale + live parallax (zero jump on any screen!)
-    const wTableNow = smoothstep(0.7, 1.0, currentTRef.current);
-    const baseW = activeBinding.closedW || 340;
-    const baseH = activeBinding.closedH || 425;
-    const stage4ScaleNum = lerp(1.03, 1.015, wTableNow);
-    const coverScale = Math.max(vw / 1344, vh / 756) * stage4ScaleNum;
-    const tableUvX = vw < 1024 ? lerp(0.50, 0.565, clamp((vw - 640) / 384, 0, 1)) : 0.565;
-    const tableCenterScreenX = vw * 0.5 + (tableUvX - 0.5) * 1344 * coverScale;
-    const tableCenterScreenY = vh * 0.5 + (0.595 - 0.5) * 756 * coverScale;
-    const groundedScale = Math.min(coverScale * 0.90, (vw * 0.60) / baseW);
-    const livePanX = stage4MotionRef.current?.panX || 0;
-    const livePanY = stage4MotionRef.current?.panY || 0;
-
-    const anchorX = tableCenterScreenX + livePanX;
-    const anchorY = tableCenterScreenY + livePanY;
-
-    return {
-      startCenterX: anchorX,
-      startCenterY: anchorY,
-      startW: baseW * groundedScale,
-      startH: baseH * groundedScale,
-      spreadW,
-      spreadH,
-      halfW,
-      centerX: vw / 2,
-      centerY: vh / 2,
-      startRotX: lerp(54, 56, wTableNow),
-      startRotY: -5,
-      startRotZ: lerp(-23, -25, wTableNow),
-    };
-  }, [activeBinding]);
-
-  // Continuous 60fps organic physics curve for opening (dir = 1) or closing (dir = -1) the book
-  // Starts whisper-slow off the travertine table, builds natural momentum, and expands as pages unfold
-  const runOrganicBookAnim = useCallback((geom, direction, onDone) => {
-    if (openAnimRafRef.current) cancelAnimationFrame(openAnimRafRef.current);
-    const duration = direction === 1 ? 1650 : 1250;
-    const t0 = performance.now();
-
-    const easeInOutCubic = (x) => {
-      const c = clamp(x, 0, 1);
-      return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
-    };
-    const easeInOutQuart = (x) => {
-      const c = clamp(x, 0, 1);
-      return c < 0.5 ? 8 * c * c * c * c : 1 - Math.pow(-2 * c + 2, 4) / 2;
-    };
-    const easeInOutSine = (x) => -(Math.cos(Math.PI * clamp(x, 0, 1)) - 1) / 2;
-
-    const applyFrame = (u) => {
-      // 1. Slow, heavy lift off the 3/4 table (zero velocity at t=0, building momentum gradually)
-      const pLift = easeInOutCubic(clamp(u / 0.76, 0, 1));
-      // 2. Book stays near natural table size at first, expanding toward full-screen as pages extend
-      const pScale = easeInOutCubic(clamp((u - 0.14) / 0.86, 0, 1));
-      // 3. Cover gently cracks open, accelerates smoothly through the sweep, and settles softly at -180deg
-      const pOpen = easeInOutQuart(clamp((u - 0.20) / 0.80, 0, 1));
-      // 4. Gentle physical lift arc
-      const arcY = -Math.sin(pLift * Math.PI) * 38;
-      // 5. Gallery backdrop dims gradually alongside the lift
-      const pBg = easeInOutSine(clamp((u - 0.04) / 0.68, 0, 1));
-
-      // Center-of-mass tracking around transformOrigin: 'center center' (matches resting book 1:1!)
-      // Closed (pOpen=0): rig center sits at startCenterX -> centerX (dx=0).
-      // Fully open (pOpen=1): right-half rig shifts right by +halfW/2 so full spread is dead-centered.
-      const dx = lerp(geom.startCenterX - geom.centerX, 0, pLift) + (geom.halfW / 2) * pOpen;
-      const dy = lerp(geom.startCenterY - geom.centerY, 0, pLift) + arcY;
-
-      const curScaleX = lerp(geom.startW / geom.halfW, 1, pScale);
-      const curScaleY = lerp(geom.startH / geom.spreadH, 1, pScale);
-      const curRotX = lerp(geom.startRotX, 0, pLift) + Math.sin(pOpen * Math.PI) * 4.5;
-      const curRotY = lerp(geom.startRotY, 0, pLift);
-      const curRotZ = lerp(geom.startRotZ, 0, pLift);
-      const coverAngle = -180 * pOpen;
-
-      if (openBackdropRef.current) {
-        openBackdropRef.current.style.opacity = pBg.toFixed(3);
-      }
-      if (openBookRigRef.current) {
-        openBookRigRef.current.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0px) rotateX(${curRotX.toFixed(2)}deg) rotateY(${curRotY.toFixed(2)}deg) rotateZ(${curRotZ.toFixed(2)}deg) scale(${curScaleX.toFixed(4)}, ${curScaleY.toFixed(4)})`;
-      }
-      if (openBookLeafRef.current) {
-        openBookLeafRef.current.style.transform = `rotateY(${coverAngle.toFixed(2)}deg)`;
-      }
-    };
-
-    const step = (now) => {
-      const raw = clamp((now - t0) / duration, 0, 1);
-      const u = direction === 1 ? raw : 1 - raw;
-      applyFrame(u);
-      if (raw < 1) {
-        openAnimRafRef.current = requestAnimationFrame(step);
-      } else {
-        openAnimRafRef.current = null;
-        onDone();
-      }
-    };
-
-    // Paint initial frame immediately on mount before advancing
-    applyFrame(direction === 1 ? 0 : 1);
-    openAnimRafRef.current = requestAnimationFrame(step);
-  }, []);
-
   const exitFullScreen = useCallback(() => {
     if (readerPhase === 'closed') return;
-    clearReaderTimers();
-    sceneStateRef.current.bookOpenTarget = 0;
+
     setViewMode('spread');
     setReaderPhase('closed');
-  }, [readerPhase, clearReaderTimers]);
+  }, [readerPhase]);
 
   // Keyboard navigation in Full-Screen Reader
   useEffect(() => {
@@ -2562,28 +2253,12 @@ export default function App() {
       return;
     }
     if (readerPhase !== 'closed') return;
-    clearReaderTimers();
 
     const safeStart = Math.max(0, Math.min(compiledBook.spreads.length - 1, startIdx));
     setCurrentSpreadIdx(safeStart);
     setViewMode('spread');
 
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) {
-      sceneStateRef.current.bookOpenTarget = 1;
-      setReaderPhase('open');
-      return;
-    }
-
-    // Drive the actual 3D BoundBookHero to lift & hinge its cover open under the camera
-    sceneStateRef.current.bookOpenTarget = 1;
-    setReaderPhase('opening_3d');
-    const timer = setTimeout(() => {
-      setReaderPhase('open');
-    }, 620);
-    readerTimersRef.current.push(timer);
+    setReaderPhase('open');
   };
 
   const handleTouchStart = (e) => {
@@ -2630,7 +2305,7 @@ export default function App() {
     const preset = LAYER_2_PRESETS[presetId];
     if (!preset) return;
     setActivePresetId(preset.id);
-    setStoryTitle(preset.name);
+    setStoryTitle(title => title === LAYER_2_PRESETS[activePresetId]?.name || !title.trim() ? preset.name : title);
     setStoryPrompt('');
     setLayer2Questions(preset.questions);
     setDisabledQuestions({});
@@ -2647,7 +2322,7 @@ export default function App() {
     try {
       const generated = await generateLayer2SchemaWithLLM(storyPrompt.trim(), apiKey.trim());
       setActivePresetId('custom');
-      setStoryTitle(generated.title);
+      setStoryTitle(title => title === LAYER_2_PRESETS[activePresetId]?.name || !title.trim() ? generated.title : title);
       setLayer2Questions(generated.questions);
       setDisabledQuestions({});
       setChapterWeights(generated.featuredChapter ? { [generated.featuredChapter]: 3 } : {});
@@ -2764,19 +2439,10 @@ export default function App() {
     const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
     if (files.length === 0) return;
 
-    // Move camera to Zone 3 (Photo Stack) immediately so user sees photos gliding onto the stack
-    if (targetTRef.current < STAGE_T[2]) {
-      const nextUnlock = Math.max(unlockedStageRef.current, 2);
-      unlockedStageRef.current = nextUnlock;
-      setUnlockedStage(nextUnlock);
-      targetTRef.current = STAGE_T[2];
-      sceneStateRef.current.targetU = STAGE_T[2];
-      sceneStateRef.current.glideTrigger = (sceneStateRef.current.glideTrigger || 0) + 1;
-    }
+    glideToStage(2, 2);
 
     setUploadProgress({ active: true, done: 0, total: files.length });
-    setGateHint(`Lege ${files.length} Fotos auf den Stapel…`);
-    showToast(`Lade ${files.length} Foto${files.length > 1 ? 's' : ''} auf den Tisch…`);
+    showToast(`Lade ${files.length} Foto${files.length > 1 ? 's' : ''} …`);
 
     let addedCount = 0;
     let processedCount = 0;
@@ -2802,7 +2468,6 @@ export default function App() {
 
     try {
       if (canUseWorker) {
-        // Run off-thread Web Worker pool (2 workers) so the 3D WebGL thread stays locked at 60fps!
         const poolSize = Math.min(2, files.length);
         const workers = Array.from(
           { length: poolSize },
@@ -2866,7 +2531,6 @@ export default function App() {
         const nextUnlock = Math.max(unlockedStageRef.current, 3);
         unlockedStageRef.current = nextUnlock;
         setUnlockedStage(nextUnlock);
-        setGateHint('Fotos bereit · Klicke weiter zur Auswahl & Kuratierung');
         showToast(`${addedCount} Foto${addedCount > 1 ? 's' : ''} auf den Stapel gelegt.`, 'success');
       }
     } catch {
@@ -2878,23 +2542,21 @@ export default function App() {
 
   const handleLoadSamples = async () => {
     const samplePreset = activePresetId === 'everyday' ? 'everyday' : 'wedding';
-    showToast('Lege 16 Beispielfotos auf den Tisch…');
+    showToast('Lege 16 Beispielfotos …');
     try {
       const samples = await loadSamplePhotosAsync(samplePreset);
       setPhotos(samples);
       const nextUnlock = Math.max(unlockedStageRef.current, 3);
       unlockedStageRef.current = nextUnlock;
       setUnlockedStage(nextUnlock);
-      setGateHint('16 Beispielfotos auf dem Stapel · Weiter zur Kuratierung');
-      showToast('16 Beispielfotos auf den Tisch gelegt.', 'success');
+      showToast('16 Beispielfotos geladen.', 'success');
     } catch {
       const samples = generateSamplePhotos(samplePreset);
       setPhotos(samples);
       const nextUnlock = Math.max(unlockedStageRef.current, 3);
       unlockedStageRef.current = nextUnlock;
       setUnlockedStage(nextUnlock);
-      setGateHint('16 Beispielfotos auf dem Stapel · Weiter zur Kuratierung');
-      showToast('16 Beispielfotos auf den Tisch gelegt.', 'success');
+      showToast('16 Beispielfotos geladen.', 'success');
     }
   };
 
@@ -2914,29 +2576,15 @@ export default function App() {
     setRefinementResult(null);
     setClassifyProgress({ done: 0, total: photos.length });
     setPhotos((prev) => prev.map((p) => ({ ...p, status: 'queued', error: null })));
-    setGateHint('Deine Ausgabe entsteht · Bewege den Cursor zum Neigen');
 
     const snapshot = [...photos];
-    const startT = currentTRef.current;
-    const startWrap = smoothstep(0.46, 0.65, startT);
-    const startSheetFade = 1 - smoothstep(0.50, 0.65, startT);
-
-    // Crane camera to Zone 4 (Triage overhead) while photos fan out & get curated
-    bindingCraftRef.current = {
-      active: true,
-      targetProgress: 0.14,
-      visualProgress: 0,
-      startWrap,
-      startSheetFade,
-    };
-    targetTRef.current = STAGE_T[3];
-    sceneStateRef.current.targetU = STAGE_T[3];
+    glideToStage(3);
 
     setBindingCraft({
       active: true,
       phase: 'gathering',
       progressPct: 3,
-      statusText: 'Abzüge werden auf dem Tisch gesammelt…',
+      statusText: 'Fotos werden vorbereitet…',
       subText: `${snapshot.length} Fotografien werden für die Auswahl vorbereitet`,
       currentCard: snapshot[0]
         ? { id: snapshot[0].id, name: snapshot[0].name, dataUrl: snapshot[0].dataUrl, chapter: '', decision: 'studying', beatId: 0 }
@@ -3057,7 +2705,6 @@ export default function App() {
       let beatId = 1;
       const platesRing = [];
 
-      // Phase 0: Smooth gather (cover peels back if re-binding, loose prints flow into curating stack)
       await new Promise((r) => setTimeout(r, 640));
 
       // Phases 1–3: Continuous curation -> folding & stitching -> cloth wrapping (runs until ALL photos finish!)
@@ -3067,11 +2714,7 @@ export default function App() {
         const timeRatio = Math.min(1, elapsed / minCraftMs);
         const effectiveRatio = allWorkersDone ? timeRatio : Math.min(apiRatio, Math.max(0.08, timeRatio));
 
-        // Keep camera steady on Zone 4 Triage Grid while rolling photo waves animate
         const targetBp = lerp(0.14, 0.45, effectiveRatio);
-        bindingCraftRef.current.targetProgress = targetBp;
-        targetTRef.current = STAGE_T[3];
-        sceneStateRef.current.targetU = STAGE_T[3];
 
         // Warm editorial status matching Pass 1 print sliding into the unbound cotton pages
         const phase = targetBp >= 0.36 ? 'folding' : 'curating';
@@ -3165,68 +2808,19 @@ export default function App() {
 
     if (successCount > 0) {
       const classifiedSnapshot = snapshot.map((p) => classifiedById.get(p.id) || p);
-      const keptPool = classifiedSnapshot.filter((p) => p.status === 'done' && p.answers);
-
-      // 1. Physically hinge open the unbound cotton signature (bp: 0.45 -> 0.58)
-      let previewBeat = 0;
-      let prevSpreadPreview = null;
-      const layoutVariants = [
-        ['fullPage', 'mattedDiptych'],
-        ['threeUp', 'fullPage'],
-        ['mattedDiptych', 'stacked'],
-        ['fullPage', 'threeUp'],
-      ];
-      const pushSpreadPreview = () => {
-        if (keptPool.length < 2) return;
-        const [leftLayout, rightLayout] = layoutVariants[previewBeat % layoutVariants.length];
-        const countFor = (l) => (l === 'fullPage' ? 1 : l === 'threeUp' ? 3 : 2);
-        const pick = (offset, count) =>
-          Array.from({ length: count }, (_, k) => keptPool[(previewBeat * 3 + offset + k) % keptPool.length]);
-        const leftPhotos = pick(0, countFor(leftLayout));
-        const rightPhotos = pick(3, countFor(rightLayout));
-        const ch = leftPhotos[0]?.answers?.story_chapter
-          ? formatChapterLabel(getChoiceValue(leftPhotos[0].answers.story_chapter))
-          : storyTitle || 'Folio';
-        previewBeat += 1;
-        const nextPreview = {
-          leftPhotos,
-          rightPhotos,
-          leftLayout,
-          rightLayout,
-          prevRightPhotos: prevSpreadPreview?.rightPhotos || null,
-          prevRightLayout: prevSpreadPreview?.rightLayout || null,
-          chapter: ch,
-          beat: previewBeat,
-        };
-        prevSpreadPreview = nextPreview;
-        setBindingCraft((prev) => ({
-          ...prev,
-          spreadPreview: nextPreview,
-        }));
-      };
-
-      pushSpreadPreview();
-      bindingCraftRef.current.targetProgress = 0.59;
-      targetTRef.current = STAGE_T[3];
-      sceneStateRef.current.targetU = STAGE_T[3];
-      // Smoothly glide camera to the Open Book on the cutting mat to showcase live 3D spread layouts!
-      sceneStateRef.current.composingSpreadTarget = 1;
       setBindingCraft((prev) => ({
         ...prev,
         phase: 'composing',
         progressPct: 64,
         statusText: 'Doppelseiten werden aufgeschlagen…',
-        subText: 'Deine Fotografien werden live auf den Baumwollseiten arrangiert',
+        subText: 'Die erste Fassung entsteht.',
         currentCard: null,
       }));
       await new Promise((r) => setTimeout(r, 950));
 
-      const spreadPreviewTimer = setInterval(pushSpreadPreview, 920);
-
       // ======================================================================
       // STAGE A: Selecting the finest moments (progressPct: 64% -> 76%)
       // ======================================================================
-      bindingCraftRef.current.targetProgress = 0.68;
       setBindingCraft((prev) => ({
         ...prev,
         phase: 'composing',
@@ -3257,7 +2851,6 @@ export default function App() {
       // ======================================================================
       // STAGE B: Composing & harmonizing spreads (progressPct: 76% -> 94%)
       // ======================================================================
-      bindingCraftRef.current.targetProgress = 0.77;
       setBindingCraft((prev) => ({
         ...prev,
         phase: 'composing',
@@ -3295,8 +2888,6 @@ export default function App() {
         },
       });
 
-      clearInterval(spreadPreviewTimer);
-
       setRefinementResult({
         cullThreshold: bookConfig.cullThreshold,
         constraints: stageBRes.bestConstraints,
@@ -3322,11 +2913,6 @@ export default function App() {
         }));
       }
 
-      // Finish composing smoothly & glide camera back to Zone 4 Triage (zero jump to closed book!)
-      sceneStateRef.current.composingSpreadTarget = 0;
-      bindingCraftRef.current.targetProgress = 1.0;
-      targetTRef.current = STAGE_T[3];
-      sceneStateRef.current.targetU = STAGE_T[3];
       setCurrentSpreadIdx(0);
       setViewMode('spread');
       setBindingCraft((prev) => ({
@@ -3334,29 +2920,23 @@ export default function App() {
         phase: 'curating',
         progressPct: 100,
         statusText: 'Kuratierung & Layouts abgeschlossen…',
-        subText: `${stageBRes.bestBook.stats.placed} starke Tafeln bereit für deinen Einband`,
-        spreadPreview: null,
+        subText: `${stageBRes.bestBook.stats.placed} Fotos für dein Buch`,
+
         currentCard: null,
       }));
 
       await new Promise((r) => setTimeout(r, 950));
 
-      bindingCraftRef.current.active = false;
       setBindingCraft((prev) => ({ ...prev, active: false, phase: 'idle' }));
       setIsClassifying(false);
 
       const nextUnlock = Math.max(unlockedStageRef.current, 4);
       unlockedStageRef.current = nextUnlock;
       setUnlockedStage(nextUnlock);
-      setGateHint('Auswahl abgeschlossen · Weiter zu Einband & Prägung');
       showToast('Fotos kuratiert! Wähle jetzt deinen Einband.', 'success');
     } else {
-      sceneStateRef.current.composingSpreadTarget = 0;
-      bindingCraftRef.current.active = false;
       setBindingCraft((prev) => ({ ...prev, active: false, phase: 'idle' }));
       setIsClassifying(false);
-      targetTRef.current = STAGE_T[3];
-      sceneStateRef.current.targetU = STAGE_T[3];
     }
   };
 
@@ -3431,15 +3011,6 @@ export default function App() {
       .map(([key, desc]) => ({ key, label: formatChapterLabel(key), desc }));
   }, [layer2Questions]);
 
-  // Select up to 10 evenly distributed photos for the radial loose-print scatter around the evolving book
-  const scatteredPrints = useMemo(() => {
-    if (photos.length === 0) return [];
-    const maxSlots = SCATTER_VECTORS.length;
-    if (photos.length <= maxSlots) return photos;
-    const step = photos.length / maxSlots;
-    return Array.from({ length: maxSlots }, (_, i) => photos[Math.floor(i * step)]);
-  }, [photos]);
-
   const coverPhoto =
     compiledBook.spreads[0]?.photos?.[0] ||
     compiledBook.spreads[0]?.left?.photos?.[0] ||
@@ -3450,6 +3021,9 @@ export default function App() {
   // RENDER HELPERS FOR FULL-SCREEN READER & EDITORIAL HARDCOVER
   // ============================================================================
   const renderPageSlot = (page, pageNum) => {
+    if (!page && pageNum <= 2 && dedicationText.trim()) {
+      return <div className="dedication">{dedicationText}</div>;
+    }
     if (!page) {
       return (
         <div className="w-full h-full flex flex-col items-center justify-center bg-[#FAF8F4] text-[#B5B0A8] p-6 select-none">
@@ -3702,408 +3276,10 @@ export default function App() {
     );
   };
 
-  const renderEditorialHardcoverContent = ({
-    binding = activeBinding,
-    onOpen = null,
-    compact = false,
-    craftPhase = null,
-    in3DModel = false,
-  } = {}) => {
-    const isBound = compiledBook.spreads.length > 0;
-    const rawTitle = (storyTitle || 'Ohne Titel').trim();
-    const words = rawTitle.split(/\s+/).filter(Boolean);
-    const yearStr = String(new Date().getFullYear());
-    const isWrapping = craftPhase === 'wrapping' || craftPhase === 'binding';
-    const isEmbossing = craftPhase === 'embossing';
-    const hideTitleUntilEmboss =
-      craftPhase === 'gathering' ||
-      craftPhase === 'curating' ||
-      craftPhase === 'folding' ||
-      craftPhase === 'composing' ||
-      isWrapping;
-
-    const textRevealStyle = {
-      opacity: hideTitleUntilEmboss ? 0 : 1,
-      transform: hideTitleUntilEmboss ? 'translateY(6px)' : 'translateY(0)',
-      transition: 'opacity 700ms ease, transform 700ms cubic-bezier(0.22, 1, 0.36, 1)',
-    };
-
-    const photoRevealStyle = {
-      opacity: isWrapping ? 0.92 : hideTitleUntilEmboss ? 0 : 1,
-      transform: isWrapping ? 'scale(1.03)' : 'scale(1)',
-      transition: 'opacity 700ms ease, transform 700ms cubic-bezier(0.22, 1, 0.36, 1)',
-    };
-
-    const placeholderPlate = (
-      <div
-        className="w-full h-full flex items-center justify-center"
-        style={{
-          background:
-            'linear-gradient(145deg, rgba(255,255,255,0.22) 0%, rgba(0,0,0,0.08) 100%)',
-        }}
-      >
-        <div className="w-6 h-6 rounded-full border border-current opacity-20" />
-      </div>
-    );
-
-    const renderCoverImage = (extraClass = '') =>
-      coverPhoto ? (
-        <div className="relative w-full h-full">
-          <img
-            src={coverPhoto.dataUrl}
-            alt=""
-            className={`w-full h-full object-cover ${extraClass}`}
-            style={{
-              objectPosition: coverPhoto.meta?.objectPosition || '50% 50%',
-              filter: in3DModel ? 'contrast(0.93) saturate(0.90) brightness(0.98)' : undefined,
-            }}
-          />
-          {in3DModel && (
-            <div
-              className="pointer-events-none absolute inset-0 mix-blend-multiply opacity-20"
-              style={{
-                backgroundImage: 'url(/atelier/paper-grain-tile.webp)',
-                backgroundSize: '200px 200px',
-              }}
-            />
-          )}
-        </div>
-      ) : (
-        placeholderPlate
-      );
-
-    // Split title into 2–3 poetic lines for the Vermilion Window template (avoiding 1-2 letter orphans)
-    const vermilionLines = (() => {
-      if (words.length <= 1) return [rawTitle.toLowerCase(), '', ''];
-      if (words.length === 2) return [words[0].toLowerCase(), words[1].toLowerCase(), ''];
-      if (words.length === 3 && words[0].length <= 3) {
-        return [`${words[0]} ${words[1]}`.toLowerCase(), words[2].toLowerCase(), ''];
-      }
-      const third = Math.ceil(words.length / 3);
-      return [
-        words.slice(0, third).join(' ').toLowerCase(),
-        words.slice(third, third * 2).join(' ').toLowerCase(),
-        words.slice(third * 2).join(' ').toLowerCase(),
-      ];
-    })();
-
-    // Stacked lines for Cobalt Archival
-    const archivalLines = (() => {
-      if (words.length <= 3) return words;
-      const mid = Math.ceil(words.length / 3);
-      return [
-        words.slice(0, mid).join(' '),
-        words.slice(mid, mid * 2).join(' '),
-        words.slice(mid * 2).join(' '),
-      ].filter(Boolean);
-    })();
-
-    const firstChapterLabel = storyChaptersList[0]?.label || 'Folio-Ausgabe';
-    const editionMeta = isBound
-      ? `${compiledBook.spreads.length} Doppelseiten`
-      : `${storyChaptersList.length} Kapitel`;
-
-    return (
-      <div
-        onClick={onOpen || undefined}
-        className={`relative w-full h-full rounded-r-[7px] rounded-l-[3px] overflow-hidden select-none transition-colors duration-300 ${
-          onOpen ? 'cursor-pointer group' : ''
-        }`}
-        style={{
-          backgroundColor: binding.coverBg,
-          color: binding.coverText,
-          boxShadow: in3DModel
-            ? 'inset 0 1px 0 rgba(255,250,240,0.09), inset 0 -1px 0 rgba(28,20,12,0.16), inset 1px 0 0 rgba(255,250,240,0.06)'
-            : '24px 34px 60px -14px rgba(36,26,16,0.48), 6px 10px 22px -6px rgba(36,26,16,0.24), inset 0 1px 0 rgba(255,255,255,0.20)',
-        }}
-      >
-        {/* True Matte Uncoated Woven Linen Bookcloth (Multiply micro-weave + soft cotton grain, zero plastic gloss) */}
-        <div
-          className="pointer-events-none absolute inset-0 mix-blend-multiply"
-          style={{
-            opacity: Math.min(0.36, (binding.clothOpacity ?? 0.38) * 0.88),
-            backgroundImage: 'url(/atelier/book-cloth-texture.webp)',
-            backgroundSize: '136px 136px',
-          }}
-        />
-        <div
-          className="pointer-events-none absolute inset-0 mix-blend-soft-light"
-          style={{
-            opacity: Math.min(0.22, (binding.clothOpacity ?? 0.35) * 0.55),
-            backgroundImage: 'url(/atelier/paper-grain-tile.webp)',
-            backgroundSize: '180px 180px',
-          }}
-        />
-        {/* Velvety Diffuse Golden-Hour Ambient Falloff (No Glossy Specular Highlight) */}
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              'linear-gradient(128deg, rgba(255,247,232,0.09) 0%, rgba(255,245,228,0.02) 38%, rgba(40,28,16,0.04) 68%, rgba(34,24,14,0.14) 100%)',
-          }}
-        />
-        {/* Subtle Warm Candlelight Grazing the Upper-Right Corner */}
-        {in3DModel && (
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background:
-                'radial-gradient(circle at 96% 10%, rgba(255,204,132,0.11) 0%, rgba(255,204,132,0) 44%)',
-            }}
-          />
-        )}
-        {/* Embossing foil/deboss sheen sweep when title is pressed onto cloth */}
-        {isEmbossing && (
-          <div
-            className="emboss-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 z-20"
-            style={{
-              background:
-                'linear-gradient(90deg, transparent 0%, rgba(255,248,235,0.45) 50%, transparent 100%)',
-            }}
-          />
-        )}
-        {/* Realistic Matte Linen French Groove (Soft Cloth Hinge Crease) */}
-        <div
-          className="pointer-events-none absolute inset-y-0 left-0 w-6 sm:w-7 z-20"
-          style={{
-            background: `linear-gradient(90deg, ${binding.spine} 0%, ${binding.spine}DC 44%, rgba(28,20,12,0.22) 64%, rgba(255,248,238,0.13) 76%, rgba(28,20,12,0.05) 86%, transparent 100%)`,
-          }}
-        />
-
-        {/* ================================================================
-            TEMPLATE 1: IVORY PLATE (Centered Serif + Flush Plate + Italic Meta)
-           ================================================================ */}
-        {binding.id === 'ivory' && (
-          <div className="relative z-10 w-full h-full pl-9 pr-5 py-6 flex flex-col items-center justify-center">
-            <div className="w-[64%] flex flex-col items-stretch">
-              <h2
-                className={`font-editorial uppercase text-center leading-[1.08] tracking-[0.04em] mb-2 line-clamp-2 ${
-                  rawTitle.length > 22
-                    ? compact ? 'text-[14px] sm:text-[16px]' : 'text-[17px] sm:text-[19px]'
-                    : compact ? 'text-[18px] sm:text-[21px]' : 'text-[22px] sm:text-[25px]'
-                }`}
-                style={textRevealStyle}
-              >
-                {rawTitle}
-              </h2>
-
-              <div
-                className="w-full aspect-[4/5] overflow-hidden bg-[#DCD6CB] shadow-[0_2px_10px_rgba(35,32,29,0.12)]"
-                style={photoRevealStyle}
-              >
-                {renderCoverImage()}
-              </div>
-
-              <div
-                className="mt-2 flex items-baseline justify-between gap-2 font-editorial text-[10px] sm:text-[11px] opacity-85"
-                style={textRevealStyle}
-              >
-                <span className="italic capitalize truncate">{firstChapterLabel}</span>
-                <span className="shrink-0 tracking-[0.04em]">{yearStr}</span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================
-            TEMPLATE 2: VERMILION WINDOW (Debossed Upper-Right Window + Poetic Serif)
-           ================================================================ */}
-        {binding.id === 'vermilion' && (
-          <div className="relative z-10 w-full h-full pl-8 pr-5 py-5">
-            {/* Poetic Top Fragment (aligned to left edge of recessed window) */}
-            <div
-              className="absolute top-[10.5%] left-[44%] right-[9%] font-editorial font-medium text-[12.5px] sm:text-[14px] tracking-[0.02em] leading-tight truncate"
-              style={textRevealStyle}
-            >
-              {vermilionLines[0]}
-            </div>
-
-            {/* Poetic Left Fragment */}
-            {vermilionLines[1] && (
-              <div
-                className="absolute top-[25%] left-[12%] max-w-[29%] font-editorial font-medium text-[12.5px] sm:text-[14px] tracking-[0.02em] leading-snug"
-                style={textRevealStyle}
-              >
-                {vermilionLines[1]}
-              </div>
-            )}
-
-            {/* Recessed Die-Cut Board Window */}
-            <div
-              className="absolute top-[17.5%] right-[9.5%] w-[46.5%] aspect-[4/5] p-[2px] rounded-[1px]"
-              style={{
-                ...photoRevealStyle,
-                backgroundColor: '#9E381E',
-                boxShadow:
-                  'inset 2px 3px 6px rgba(56,14,4,0.55), inset -1px -1px 2px rgba(255,214,190,0.35), 1px 1px 0 rgba(255,220,196,0.28)',
-              }}
-            >
-              <div className="relative w-full h-full overflow-hidden bg-[#2A2522]">
-                {renderCoverImage()}
-                <div
-                  className="pointer-events-none absolute inset-0"
-                  style={{
-                    boxShadow: 'inset 2px 3px 7px rgba(0,0,0,0.38)',
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* Poetic Lower Fragment */}
-            {vermilionLines[2] && (
-              <div
-                className="absolute top-[69%] left-[44%] right-[9%] font-editorial text-[12px] sm:text-[13.5px] tracking-[0.02em] leading-snug line-clamp-2"
-                style={textRevealStyle}
-              >
-                {vermilionLines[2]}
-              </div>
-            )}
-
-            {/* Bottom-Right Subtle Edition Signature */}
-            <div
-              className="absolute bottom-[6%] right-[9.5%] font-editorial text-[11px] sm:text-[12px] tracking-[0.02em] opacity-90"
-              style={textRevealStyle}
-            >
-              Folio · {yearStr}
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================
-            TEMPLATE 3: ESPRESSO INDEX (Top-Left Title + Numbered Chapters + Lower Plate)
-           ================================================================ */}
-        {binding.id === 'index' && (
-          <div className="relative z-10 w-full h-full pl-9 pr-5 py-6 flex flex-col justify-between">
-            {/* Upper Row: Title Left + Live Numbered Chapter Index Right */}
-            <div className="flex items-start justify-between gap-3 pt-1" style={textRevealStyle}>
-              <h2
-                className={`font-normal tracking-[0.01em] leading-[1.25] max-w-[48%] line-clamp-3 ${
-                  compact ? 'text-[12px] sm:text-[13.5px]' : 'text-[14px] sm:text-[16px]'
-                }`}
-              >
-                {rawTitle}
-              </h2>
-
-              <ol className="shrink-0 max-w-[47%] space-y-[3px] text-[9.5px] sm:text-[10.5px] leading-tight">
-                {(storyChaptersList.length > 0
-                  ? storyChaptersList.slice(0, 7)
-                  : [{ key: '1', label: 'Einleitung' }]
-                ).map((ch, i) => (
-                  <li key={ch.key} className="flex items-baseline gap-1.5">
-                    <span className="text-[7.5px] opacity-65 font-mono">({i + 1})</span>
-                    <span className="capitalize truncate">{ch.label}</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-
-            {/* Lower-Left Portrait Plate + Quiet Serif Caption */}
-            <div className="w-[46%] pb-0.5">
-              <div
-                className="w-full aspect-[4/5] overflow-hidden bg-[#35302D] shadow-md"
-                style={photoRevealStyle}
-              >
-                {renderCoverImage()}
-              </div>
-              <div
-                className="mt-2 font-editorial text-[10px] sm:text-[11px] tracking-[0.02em] opacity-92 truncate"
-                style={textRevealStyle}
-              >
-                {editionMeta} · {yearStr}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================
-            TEMPLATE 4: BLUE ARCHIVAL (Stacked Sans Top + Cream-Matted Frame + Year)
-           ================================================================ */}
-        {binding.id === 'cobalt' && (
-          <div className="relative z-10 w-full h-full pl-9 pr-5 py-6 flex flex-col items-center justify-between">
-            {/* Tiny Stacked Uppercase Sans Title */}
-            <div
-              className="pt-1 text-center uppercase font-medium tracking-[0.14em] leading-[1.35] text-[9px] sm:text-[10px] max-w-[78%]"
-              style={textRevealStyle}
-            >
-              {archivalLines.slice(0, 3).map((line, i) => (
-                <div key={i} className="truncate">
-                  {line}
-                </div>
-              ))}
-            </div>
-
-            {/* Centered Archival Cream-Matted Portrait Frame */}
-            <div
-              className="w-[54%] bg-[#F2EFE6] p-[5px] sm:p-[6px] shadow-[0_8px_20px_rgba(20,34,66,0.28)]"
-              style={photoRevealStyle}
-            >
-              <div className="w-full aspect-[4/5] overflow-hidden bg-[#DDD8CE]">
-                {renderCoverImage()}
-              </div>
-            </div>
-
-            {/* Bottom-Center Year */}
-            <div
-              className="pb-1 text-[9px] sm:text-[10px] font-medium tracking-[0.16em] opacity-90"
-              style={textRevealStyle}
-            >
-              {yearStr}
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================
-            TEMPLATE 5: SKY ATELIER (Quiet Upper-Left Eyebrow + Upper-Right Plate + Script)
-           ================================================================ */}
-        {binding.id === 'coastal' && (
-          <div className="relative z-10 w-full h-full pl-9 pr-5 py-6 flex flex-col justify-between">
-            {/* Top Row: Quiet Eyebrow Left + Crisp Portrait Plate Right */}
-            <div className="flex items-start justify-between gap-3 pt-1">
-              <div
-                className="text-[10px] sm:text-[11px] tracking-[0.03em] opacity-85 max-w-[46%] capitalize leading-snug"
-                style={textRevealStyle}
-              >
-                {firstChapterLabel}
-                <div className="text-[8.5px] opacity-65 mt-0.5">{yearStr}</div>
-              </div>
-
-              <div
-                className="w-[41%] aspect-[4/5] overflow-hidden bg-[#9BB6CA] shadow-[0_4px_14px_rgba(32,58,94,0.16)]"
-                style={photoRevealStyle}
-              >
-                {renderCoverImage()}
-              </div>
-            </div>
-
-            {/* Bottom Sweeping Calligraphic Script Display Title */}
-            <div className="pb-1 text-center px-1" style={textRevealStyle}>
-              <h2
-                className={`font-script font-normal leading-[1.08] line-clamp-2 ${
-                  rawTitle.length > 24
-                    ? compact ? 'text-[24px] sm:text-[28px]' : 'text-[28px] sm:text-[34px]'
-                    : rawTitle.length > 14
-                    ? compact ? 'text-[30px] sm:text-[34px]' : 'text-[36px] sm:text-[42px]'
-                    : compact ? 'text-[36px] sm:text-[42px]' : 'text-[42px] sm:text-[48px]'
-                }`}
-              >
-                {rawTitle}
-              </h2>
-            </div>
-          </div>
-        )}
-
-        {/* Quiet Hover-Only Open Cue (keeps every cover museum-clean until hovered) */}
-        {onOpen && (
-          <div className="pointer-events-none absolute bottom-3 right-3 z-20 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#1C1917]/75 backdrop-blur-xs text-[#FAF8F4] font-mono text-[9px] tracking-[0.16em] uppercase shadow-md">
-              <span>{isBound ? 'Buch öffnen' : 'Zuerst binden'}</span>
-              <ChevronRight className="w-2.5 h-2.5" />
-            </span>
-          </div>
-        )}
-      </div>
-    );
-  };
+  const renderEditorialHardcoverContent = ({ onOpen } = {}) => (
+    <Cover title={storyTitle} photo={coverPhoto} binding={activeBinding}
+      foil={FOIL_FINISHES.find(f => f.id === foilFinishId)} onOpen={onOpen} />
+  );
 
   const renderSpreadCanvas = (spread, idx) => {
     if (!spread) return null;
@@ -4215,7 +3391,6 @@ export default function App() {
   };
 
   // ============================================================================
-  // MAIN RENDER — SINGLE PINNED 100VH PHOTOGRAPHIC 2.5D EVOLVING STAGE
   // ============================================================================
   const activeSpreadIdxSafe = Math.max(0, Math.min(Math.max(0, compiledBook.spreads.length - 1), currentSpreadIdx));
 
@@ -4231,13 +3406,13 @@ export default function App() {
       onDrop={(e) => {
         e.preventDefault();
         setIsDragActive(false);
-        handleFileUpload(e.dataTransfer.files);
+        if (!bindingCraft.active && !uploadProgress.active) handleFileUpload(e.dataTransfer.files);
       }}
-      className="fixed inset-0 w-screen h-screen overflow-hidden text-[#23201D] select-none"
-      style={{ perspective: '1400px' }}
+      className="fixed inset-0 w-screen h-dvh overflow-hidden text-[#23201D] select-none"
+
     >
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Pinyon+Script&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&display=swap');
+
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
         .font-serif { font-family: 'Playfair Display', Georgia, serif; }
         .font-editorial { font-family: 'Cormorant Garamond', 'Playfair Display', Georgia, serif; }
@@ -4254,192 +3429,79 @@ export default function App() {
         onChange={(e) => handleFileUpload(e.target.files)}
       />
 
-      {/* ====================================================================
-          PERSISTENT REAL-TIME 3D BOOKBINDING TABLETOP STAGE (6 CAMERA ZONES)
-         ==================================================================== */}
-      <BookbindingStage
-        sceneStateRef={sceneStateRef}
-        activeZone={activeStage}
-        storyTitle={storyTitle}
-        dedicationText={dedicationText}
-        storyPrompt={storyPrompt}
-        presetName={LAYER_2_PRESETS[activePresetId]?.name || ""}
-        presetDescription={LAYER_2_PRESETS[activePresetId]?.description || ""}
-        chapters={storyChaptersList}
-        chapterWeights={chapterWeights}
-        photos={photos}
-        isUploading={uploadProgress.active}
-        culledIdSet={culledIdSet}
-        isClassifying={isClassifying}
-        classifyProgress={classifyProgress}
-        spreadPreview={bindingCraft.spreadPreview}
-        activeBinding={activeBinding}
-        foilFinishId={foilFinishId}
-        coverPhotoUrl={coverPhoto?.dataUrl || null}
-        canOpenBook={compiledBook.spreads.length > 0}
-        onSelectBinding={(id) => setBookBindingId(id)}
-        onOpenBook={() => enterFullScreen(0)}
-      />
-
-      {/* ====================================================================
-          TOP MINIMAL FLOATING BAR (BRAND + PROGRESS HAIRLINE + STUDIO SETTINGS)
-         ==================================================================== */}
-      <header
-        className={`fixed top-5 inset-x-5 sm:inset-x-7 z-30 pointer-events-none flex items-center justify-between gap-3 transition-opacity duration-300 ${
-          readerPhase !== 'closed' ? 'opacity-0' : 'opacity-100'
-        }`}
-      >
-        <button
-          type="button"
-          onClick={() => glideToStage(0)}
-          className="pointer-events-auto inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FAF8F4]/85 backdrop-blur-md border border-black/10 shadow-xs hover:bg-white transition-colors"
-        >
-          <span
-            className="w-3.5 h-3.5 rounded-full ring-1 ring-black/15 transition-colors"
-            style={{ backgroundColor: activeBinding.coverBg }}
-          />
-          <span className="font-serif text-sm font-medium tracking-tight text-[#23201D]">Folio</span>
-        </button>
-
-        {/* Quiet Continuous Progress Hairline */}
-        <div className="hidden sm:flex items-center gap-3 px-4 py-1.5 rounded-full bg-[#FAF8F4]/80 backdrop-blur-md border border-black/10">
-          <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#6E685F]">
-            {STAGE_LABELS[activeStage]}
-          </span>
-          <div className="w-28 h-[2px] bg-black/10 rounded-full overflow-hidden">
-            <div
-              ref={progressBarRef}
-              className="h-full bg-[#23201D] origin-left"
-              style={{ transform: 'scaleX(0.02)' }}
-            />
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setStudioOpen(true)}
-          className="pointer-events-auto relative w-9 h-9 rounded-full bg-[#FAF8F4]/85 backdrop-blur-md hover:bg-white border border-black/10 shadow-xs flex items-center justify-center text-[#44403C] transition-colors"
-          aria-label="Studio-Einstellungen"
-          title="Studio- & API-Einstellungen"
-        >
-          <Sliders className="w-4 h-4" />
-          {debugLogs.length > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-600 text-white text-[9px] flex items-center justify-center font-semibold">
-              {debugLogs.length}
-            </span>
-          )}
-        </button>
-      </header>
-
-      {/* ====================================================================
-          RIGHT VERTICAL GATED STAGE RAIL
-         ==================================================================== */}
-      <nav
-        className={`hidden sm:flex fixed right-4 lg:right-5 top-1/2 -translate-y-1/2 z-30 flex-col items-end gap-2.5 px-3 py-2.5 rounded-2xl bg-[#FAF8F4]/78 backdrop-blur-md border border-white/55 ring-1 ring-black/8 shadow-[0_10px_28px_rgba(28,22,16,0.10),inset_0_1px_0_rgba(255,255,255,0.72)] transition-opacity duration-300 ${
-          readerPhase !== 'closed' ? 'opacity-0 pointer-events-none' : 'opacity-100'
-        }`}
-      >
-        {STAGE_LABELS.map((label, idx) => {
-          const isUnlocked = idx <= unlockedStage;
-          const isActive = idx === activeStage;
-          return (
-            <button
-              key={label}
-              type="button"
-              disabled={!isUnlocked}
-              onClick={() => isUnlocked && glideToStage(idx)}
-              className={`flex items-center gap-2 font-mono text-[10px] tracking-[0.16em] uppercase transition-all ${
-                isActive
-                  ? 'text-[#23201D] font-semibold'
-                  : isUnlocked
-                  ? 'text-[#23201D]/72 hover:text-[#23201D]'
-                  : 'text-[#23201D]/36 cursor-not-allowed'
-              }`}
-            >
-              <span>{label}</span>
-              <span
-                className={`w-2 h-2 rounded-full border border-current transition-transform ${
-                  isActive ? 'scale-125' : ''
-                }`}
-                style={
-                  isActive
-                    ? {
-                        backgroundColor: activeBinding?.coverBg || '#23201D',
-                        borderColor: activeBinding?.coverBg || '#23201D',
-                      }
-                    : undefined
-                }
+      <div className="folio" inert={isFullScreen || studioOpen || printTrayOpen}>
+        <header className="masthead">
+          <button className="wordmark" onClick={() => glideToStage(0)} disabled={bindingCraft.active}>Folio<i>.</i></button>
+          <nav aria-label="Buch gestalten">
+            {STAGE_LABELS.map((label, i) => (
+              <button key={label} aria-current={activeStage === i ? 'step' : undefined}
+                disabled={i > unlockedStage || bindingCraft.active} onClick={() => glideToStage(i)}>
+                0{i+1}<span> {label}</span>
+              </button>
+            ))}
+          </nav>
+          <button onClick={() => setStudioOpen(true)} aria-label="Studio-Einstellungen"><Sliders size={19}/></button>
+        </header>
+        <main className="journey" ref={journey} onScroll={syncScroll} data-busy={bindingCraft.active}>
+          <ContactSheet stage={activeStage} photos={photos} samples={getSamplePhotoSpecs(activePresetId === 'everyday' ? 'everyday' : 'wedding')}
+            title={storyTitle} dedication={dedicationText} culled={culledIdSet} craft={bindingCraft}
+            onInspect={() => setPrintTrayOpen(true)} binding={activeBinding}
+            cover={renderEditorialHardcoverContent({ onOpen: () => enterFullScreen(0) })}
+            spread={activeStage >= 3 && renderSpreadCanvas(compiledBook.spreads[0], 0)} onRead={() => enterFullScreen(0)} />
+          {STAGE_LABELS.slice(0, unlockedStage + 1).map((label, index) => (
+            <section key={label} aria-label={label} className="station">
+              <BuilderStepCard
+                activeStage={index}
+                bindingCraft={bindingCraft}
+                storyTitle={storyTitle}
+                setStoryTitle={setStoryTitle}
+                dedicationText={dedicationText}
+                setDedicationText={setDedicationText}
+                layer2Presets={LAYER_2_PRESETS}
+                activePresetId={activePresetId}
+                handleSelectPreset={handleSelectPreset}
+                storyPrompt={storyPrompt}
+                setStoryPrompt={setStoryPrompt}
+                handleGenerateLayer2={handleGenerateLayer2}
+                isGeneratingSchema={isGeneratingSchema}
+                storyChaptersList={storyChaptersList}
+                chaptersExpanded={chaptersExpanded}
+                setChaptersExpanded={setChaptersExpanded}
+                chapterWeights={chapterWeights}
+                cycleChapterWeight={cycleChapterWeight}
+                photos={photos}
+                uploadProgress={uploadProgress}
+                culledCount={culledIdSet.size}
+                fileInputRef={fileInputRef}
+                handleLoadSamples={handleLoadSamples}
+                setPrintTrayOpen={setPrintTrayOpen}
+                onClearPhotos={() => {
+                  setPhotos([]);
+                  setVisiblePhotoCount(36);
+                  unlockedStageRef.current = 2;
+                  setUnlockedStage(2);
+                }}
+                isClassifying={isClassifying}
+                handleRunClassification={handleRunClassification}
+                activeBinding={activeBinding}
+                bookBindingId={bookBindingId}
+                setBookBindingId={setBookBindingId}
+                foilFinishId={foilFinishId}
+                setFoilFinishId={setFoilFinishId}
+                bookConfig={bookConfig}
+                setBookConfig={setBookConfig}
+                updateTargetSpreads={updateTargetSpreads}
+                renderLayoutGlyph={renderLayoutGlyph}
+                compiledBook={compiledBook}
+                enterFullScreen={enterFullScreen}
+                handleExportJSON={handleExportJSON}
+                glideToStage={glideToStage}
+                formatChapterLabel={formatChapterLabel}
               />
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* ====================================================================
-          POETIC TRANSITION WHISPER (BETWEEN STAGES)
-         ==================================================================== */}
-      {transitionWhisper && !bindingCraft.active && (
-        <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-[#23201D]/80 backdrop-blur-md text-[#FAF8F4] font-serif italic text-xs tracking-wide shadow-lg transition-opacity">
-          {transitionWhisper}
-        </div>
-      )}
-
-      {/* ====================================================================
-          FLOATING FROSTED-GLASS 6-ZONE FORM CARD (LEAVES ~72% TABLETOP CLEAR)
-         ==================================================================== */}
-      <BuilderStepCard
-        activeStage={activeStage}
-        readerPhase={readerPhase}
-        bindingCraft={bindingCraft}
-        storyTitle={storyTitle}
-        setStoryTitle={setStoryTitle}
-        dedicationText={dedicationText}
-        setDedicationText={setDedicationText}
-        triggerTypingPulse={triggerTypingPulse}
-        layer2Presets={LAYER_2_PRESETS}
-        activePresetId={activePresetId}
-        handleSelectPreset={handleSelectPreset}
-        storyPrompt={storyPrompt}
-        setStoryPrompt={setStoryPrompt}
-        handleGenerateLayer2={handleGenerateLayer2}
-        isGeneratingSchema={isGeneratingSchema}
-        storyChaptersList={storyChaptersList}
-        chaptersExpanded={chaptersExpanded}
-        setChaptersExpanded={setChaptersExpanded}
-        chapterWeights={chapterWeights}
-        cycleChapterWeight={cycleChapterWeight}
-        photos={photos}
-        uploadProgress={uploadProgress}
-        culledCount={culledIdSet.size}
-        fileInputRef={fileInputRef}
-        handleLoadSamples={handleLoadSamples}
-        setPrintTrayOpen={setPrintTrayOpen}
-        onClearPhotos={() => {
-          setPhotos([]);
-          setVisiblePhotoCount(36);
-        }}
-        isClassifying={isClassifying}
-        handleRunClassification={handleRunClassification}
-        activeBinding={activeBinding}
-        bookBindingId={bookBindingId}
-        setBookBindingId={setBookBindingId}
-        foilFinishId={foilFinishId}
-        setFoilFinishId={setFoilFinishId}
-        bookConfig={bookConfig}
-        setBookConfig={setBookConfig}
-        updateTargetSpreads={updateTargetSpreads}
-        renderLayoutGlyph={renderLayoutGlyph}
-        compiledBook={compiledBook}
-        enterFullScreen={enterFullScreen}
-        handleExportJSON={handleExportJSON}
-        glideToStage={glideToStage}
-        setGateHint={setGateHint}
-        formatChapterLabel={formatChapterLabel}
-      />
-
-      {/* Subtle Bottom-Right Gate Status Hint */}
-      <div className="hidden md:block fixed bottom-6 right-5 z-30 font-mono text-[10px] text-[#23201D]/72 bg-[#FAF8F4]/82 backdrop-blur-md border border-white/55 ring-1 ring-black/8 shadow-xs px-3 py-1.5 rounded-full">
-        {gateHint}
+            </section>
+          ))}
+        </main>
+        {isDragActive && <div className="drop-note">Fotos hier ablegen</div>}
       </div>
 
       {/* Subtle Toast */}
@@ -4517,133 +3579,6 @@ export default function App() {
         </div>
       )}
 
-      {/* ====================================================================
-          CONTINUOUS 60FPS ORGANIC 3D BOOK OPEN / CLOSE CHOREOGRAPHY
-          Book lifts off the 3/4 table in one fluid arc while blooming open from dead-center!
-         ==================================================================== */}
-      {(readerPhase === 'animating_open' || readerPhase === 'animating_close') &&
-        bookTransitionGeom &&
-        compiledBook.spreads.length > 0 && (() => {
-          const { spreadW, spreadH, halfW, centerX, centerY } = bookTransitionGeom;
-          const openingSpread = compiledBook.spreads[activeSpreadIdxSafe];
-          const leftPageNum = activeSpreadIdxSafe * 2 + 1;
-          const rightPageNum = activeSpreadIdxSafe * 2 + 2;
-
-          return (
-            <div className="fixed inset-0 z-50 pointer-events-none book-3d-stage overflow-hidden">
-              {/* Warm Gallery Backdrop softly dimming the 3/4 coffee table */}
-              <div
-                ref={openBackdropRef}
-                className="absolute inset-0 bg-[#181614] will-change-[opacity]"
-                style={{ opacity: readerPhase === 'animating_close' ? 1 : 0 }}
-              />
-
-              {/* 3D Book Rig — centered at (centerX - halfW/2, centerY - spreadH/2) with initial pose locked 1:1 on frame 0 */}
-              <div
-                ref={openBookRigRef}
-                className="absolute will-change-transform"
-                style={{
-                  left: `${centerX - halfW / 2}px`,
-                  top: `${centerY - spreadH / 2}px`,
-                  width: `${halfW}px`,
-                  height: `${spreadH}px`,
-                  transformOrigin: 'center center',
-                  transformStyle: 'preserve-3d',
-                  transform:
-                    readerPhase === 'animating_close'
-                      ? `translate3d(${(halfW / 2).toFixed(1)}px, 0px, 0px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1, 1)`
-                      : `translate3d(${(bookTransitionGeom.startCenterX - centerX).toFixed(1)}px, ${(bookTransitionGeom.startCenterY - centerY).toFixed(1)}px, 0px) rotateX(${bookTransitionGeom.startRotX.toFixed(2)}deg) rotateY(${bookTransitionGeom.startRotY.toFixed(2)}deg) rotateZ(${bookTransitionGeom.startRotZ.toFixed(2)}deg) scale(${(bookTransitionGeom.startW / halfW).toFixed(4)}, ${(bookTransitionGeom.startH / spreadH).toFixed(4)})`,
-                }}
-              >
-                {/* RIGHT HALF BASE (Visible immediately underneath as the cloth cover blooms open!) */}
-                <div
-                  className="absolute inset-0 rounded-r-[8px] shadow-2xl overflow-hidden"
-                  style={{
-                    backgroundColor: activeBinding.coverBg,
-                    padding: '10px 10px 10px 0px',
-                  }}
-                >
-                  <div className="relative w-full h-full bg-[#FCFBF8] rounded-r-[3px] overflow-hidden border-y border-r border-[#DDD8CE]">
-                    {openingSpread?.type === 'twoPageSpread' && openingSpread.photos[0] ? (
-                      <div className="relative w-full h-full overflow-hidden">
-                        <img
-                          src={openingSpread.photos[0].dataUrl}
-                          alt=""
-                          className="absolute top-0 right-0 h-full max-w-none object-cover"
-                          style={{
-                            width: `${spreadW - 20}px`,
-                            objectPosition: openingSpread.photos[0].meta.objectPosition || '50% 50%',
-                          }}
-                        />
-                      </div>
-                    ) : (
-                      renderPageSlot(openingSpread?.right, rightPageNum)
-                    )}
-                    <div
-                      className="pointer-events-none absolute inset-y-0 left-0 w-6"
-                      style={{
-                        background:
-                          'linear-gradient(90deg, rgba(0,0,0,0.18) 0%, rgba(0,0,0,0.05) 45%, rgba(0,0,0,0) 100%)',
-                      }}
-                    />
-                  </div>
-                </div>
-
-                {/* FRONT HARDCOVER LEAF (Hinges smoothly 0deg -> -180deg driven by continuous rAF!) */}
-                <div
-                  ref={openBookLeafRef}
-                  className="book-3d-leaf absolute inset-0 will-change-transform"
-                  style={{
-                    transform: readerPhase === 'animating_close' ? 'rotateY(-180deg)' : 'rotateY(0deg)',
-                  }}
-                >
-                  {/* Front Face: Woven Hardcover Cloth */}
-                  <div className="book-3d-face absolute inset-0">
-                    {renderEditorialHardcoverContent({ compact: true })}
-                  </div>
-
-                  {/* Back Face: Left Page of Opening Spread */}
-                  <div
-                    className="book-3d-face-back absolute inset-0 rounded-l-[8px] shadow-2xl overflow-hidden"
-                    style={{
-                      backgroundColor: activeBinding.coverBg,
-                      padding: '10px 0px 10px 10px',
-                    }}
-                  >
-                    <div className="relative w-full h-full bg-[#FCFBF8] rounded-l-[3px] overflow-hidden border-y border-l border-[#DDD8CE]">
-                      {openingSpread?.type === 'twoPageSpread' && openingSpread.photos[0] ? (
-                        <div className="relative w-full h-full overflow-hidden">
-                          <img
-                            src={openingSpread.photos[0].dataUrl}
-                            alt=""
-                            className="absolute top-0 left-0 h-full max-w-none object-cover"
-                            style={{
-                              width: `${spreadW - 20}px`,
-                              objectPosition: openingSpread.photos[0].meta.objectPosition || '50% 50%',
-                            }}
-                          />
-                        </div>
-                      ) : (
-                        renderPageSlot(openingSpread?.left, leftPageNum)
-                      )}
-                      <div
-                        className="pointer-events-none absolute inset-y-0 right-0 w-6"
-                        style={{
-                          background:
-                            'linear-gradient(270deg, rgba(0,0,0,0.18) 0%, rgba(0,0,0,0.05) 45%, rgba(0,0,0,0) 100%)',
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          );
-        })()}
-
-      {/* ====================================================================
-          FULL-SCREEN GALLERY BOOK READER (OPENED FROM THE COFFEE TABLE)
-         ==================================================================== */}
       {isFullScreen && compiledBook.spreads.length > 0 && (
         <div className="fixed inset-0 z-50 bg-[#181614] text-[#FAF9F6] flex flex-col justify-between p-3 sm:p-5 overflow-hidden select-none">
           <div className="reader-chrome-in flex items-center justify-between gap-3">
