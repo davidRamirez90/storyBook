@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
 import { TABLE_LAYOUT } from '../sceneConfig';
 import {
   createBrassRulerTexture,
@@ -572,6 +573,106 @@ function NippingPressScrew() {
 }
 
 /**
+ * Sculpted pleated sheer linen curtain using sinusoidal folds + gentle morning breeze sway.
+ */
+function PleatedCurtain({ position, rotation = [0, 0, 0], width = 0.42, height = 1.78, phase = 0 }) {
+  const meshRef = useRef(null);
+  const geo = useMemo(() => {
+    const g = new THREE.PlaneGeometry(width, height, 28, 12);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const u = (x + width / 2) / width;
+      const v = (y + height / 2) / height;
+      const pleatDepth = (0.024 + (1 - v) * 0.014) * Math.sin(u * Math.PI * 7 + phase);
+      const drapeCurve = Math.sin(u * Math.PI) * 0.015 * (1 - v);
+      pos.setZ(i, pleatDepth + drapeCurve);
+    }
+    g.computeVertexNormals();
+    return g;
+  }, [width, height, phase]);
+
+  useEffect(() => () => geo.dispose(), [geo]);
+
+  useFrame((state) => {
+    if (!meshRef.current) return;
+    meshRef.current.rotation.y = rotation[1] + Math.sin(state.clock.elapsedTime * 0.45 + phase) * 0.018;
+  });
+
+  return (
+    <mesh ref={meshRef} geometry={geo} position={position} rotation={rotation}>
+      <meshPhysicalMaterial
+        color="#F2ECE0"
+        roughness={0.94}
+        metalness={0}
+        transparent
+        opacity={0.86}
+        transmission={0.22}
+        thickness={0.01}
+        side={THREE.DoubleSide}
+      />
+    </mesh>
+  );
+}
+
+/**
+ * Diagonal morning window-mullion sunlight gobo decal sweeping softly across the oak tabletop.
+ */
+function WindowSunlightGobo() {
+  const goboTex = useMemo(() => {
+    const w = 1024;
+    const h = 1024;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.translate(w * 0.5, h * 0.5);
+    ctx.rotate(-0.34);
+    ctx.translate(-w * 0.5, -h * 0.5);
+
+    const panes = [
+      [140, 140, 330, 330],
+      [515, 140, 330, 330],
+      [140, 515, 330, 330],
+      [515, 515, 330, 330],
+    ];
+    ctx.filter = 'blur(26px)';
+    for (const [x, y, pw, ph] of panes) {
+      const grad = ctx.createRadialGradient(x + pw * 0.5, y + ph * 0.5, 24, x + pw * 0.5, y + ph * 0.5, pw * 0.72);
+      grad.addColorStop(0, 'rgba(255, 244, 214, 0.92)');
+      grad.addColorStop(0.7, 'rgba(255, 238, 200, 0.48)');
+      grad.addColorStop(1, 'rgba(255, 235, 192, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, pw, ph);
+    }
+    ctx.restore();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }, []);
+
+  useEffect(() => () => goboTex.dispose(), [goboTex]);
+
+  return (
+    <mesh position={[-0.78, 0.0007, -0.18]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
+      <planeGeometry args={[2.55, 1.85]} />
+      <meshBasicMaterial
+        map={goboTex}
+        transparent
+        opacity={0.14}
+        blending={THREE.AdditiveBlending}
+        depthWrite={false}
+      />
+    </mesh>
+  );
+}
+
+/**
  * Spacious 3.8m x 2.1m artisan bookbinding workbench & sculpted tools.
  * Every zone has dedicated breathing space so zero props overlap interactive zones.
  */
@@ -641,15 +742,12 @@ export default function AtelierProps() {
         <boxGeometry args={[1.55, 0.04, 0.02]} />
         <meshStandardMaterial color="#EFECE6" roughness={0.8} />
       </mesh>
-      {/* Sheer linen curtains flanking window */}
-      <mesh position={[-1.92, 0.72, -1.08]} rotation={[0, 0.1, 0]}>
-        <boxGeometry args={[0.36, 1.75, 0.035]} />
-        <meshStandardMaterial color="#EFE8DB" roughness={0.95} transparent opacity={0.88} />
-      </mesh>
-      <mesh position={[-0.36, 0.72, -1.08]} rotation={[0, -0.08, 0]}>
-        <boxGeometry args={[0.28, 1.75, 0.035]} />
-        <meshStandardMaterial color="#EFE8DB" roughness={0.95} transparent opacity={0.84} />
-      </mesh>
+      {/* Sculpted pleated sheer linen curtains flanking window */}
+      <PleatedCurtain position={[-1.92, 0.72, -1.07]} rotation={[0, 0.12, 0]} width={0.44} height={1.78} phase={0.3} />
+      <PleatedCurtain position={[-0.36, 0.72, -1.07]} rotation={[0, -0.1, 0]} width={0.34} height={1.78} phase={2.1} />
+
+      {/* Warm morning window-mullion sunlight gobo sweeping softly across upper-left oak planks */}
+      <WindowSunlightGobo />
 
       {/* 2. SELF-HEALING CUTTING MAT (Left Island — Zones 1 & 2) */}
       <ContactBlob size={[0.84, 0.6]} opacity={0.28} position={[openX + 0.006, 0.0004, openZ + 0.006]} rotation={[0, TABLE_LAYOUT.openBookRotY, 0]} />

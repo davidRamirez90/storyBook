@@ -131,15 +131,21 @@ const LAYER_1_QUESTIONS = {
   },
 };
 
-// German display names for built-in chapter keys (custom German snake_case keys format cleanly automatically)
+// German display names for built-in chapter keys (normalizes both snake_case and space-separated keys)
 const CHAPTER_LABELS_DE = {
   getting_ready: 'Vorbereitung',
   details_and_venue: 'Details & Ort',
   ceremony: 'Trauung',
   portraits: 'Porträts',
   cocktail_and_candid: 'Empfang & Momente',
+  cocktails_and_mingling: 'Empfang & Cocktails',
+  cocktail_hour: 'Empfang & Cocktails',
+  cocktail_and_mingling: 'Empfang & Cocktails',
   speeches: 'Reden',
+  speeches_and_dinner: 'Reden & Dinner',
+  dinner: 'Abendessen',
   party: 'Feier',
+  dancing_and_party: 'Tanz & Feier',
   morning_and_coffee: 'Morgen & Kaffee',
   out_and_about: 'Unterwegs',
   food_and_home: 'Küche & Zuhause',
@@ -151,8 +157,11 @@ const CHAPTER_LABELS_DE = {
 
 function formatChapterLabel(key) {
   if (!key) return '';
-  if (CHAPTER_LABELS_DE[key]) return CHAPTER_LABELS_DE[key];
-  return String(key).replace(/_/g, ' ');
+  const raw = String(key).trim();
+  const normalized = raw.toLowerCase().replace(/\s+/g, '_').replace(/-/g, '_');
+  if (CHAPTER_LABELS_DE[normalized]) return CHAPTER_LABELS_DE[normalized];
+  if (CHAPTER_LABELS_DE[raw]) return CHAPTER_LABELS_DE[raw];
+  return raw.replace(/_/g, ' ');
 }
 
 // ============================================================================
@@ -638,48 +647,96 @@ function getSmartObjectPosition({ subjectPos, verticalFocus, shotScale }) {
 }
 
 // ============================================================================
-// 4. SAMPLE EDITORIAL PHOTO GENERATOR (16 Varied Canvas Compositions)
+// 4. SAMPLE EDITORIAL PHOTO LOADER (16 Curated Photography Samples + Fallback)
 // ============================================================================
-function generateSamplePhotos(presetId) {
+function getSamplePhotoSpecs(presetId) {
   const isWedding = presetId === 'wedding';
-  const specs = isWedding
+  return isWedding
     ? [
-        { title: '01_Morning_Window.jpg', aspect: 'portrait', bg: ['#F4E9DC', '#D8BFA8'], accent: '#9E6B52', chapter: 'getting_ready', scale: 'portrait', pos: 'left', light: 'warm_golden', energy: 'quiet_still', comp: 2.75, imp: 2.4, blurry: 0.04, awkward: 0.05, shape: 'arch' },
-        { title: '02_Rings_Linen.jpg', aspect: 'square', bg: ['#EFECE6', '#D9D2C5'], accent: '#B89768', chapter: 'details_and_venue', scale: 'macro_detail', pos: 'center', light: 'warm_golden', energy: 'quiet_still', comp: 2.6, imp: 1.8, blurry: 0.03, awkward: 0.02, shape: 'rings' },
-        { title: '03_Floral_Table.jpg', aspect: 'square', bg: ['#EAE6DF', '#C9C0B1'], accent: '#6B826E', chapter: 'details_and_venue', scale: 'macro_detail', pos: 'distributed', light: 'warm_golden', energy: 'quiet_still', comp: 2.45, imp: 1.6, blurry: 0.05, awkward: 0.02, shape: 'botanical' },
-        { title: '04_Venue_Courtyard.jpg', aspect: 'landscape', bg: ['#D9E4E8', '#A5BDC6'], accent: '#4C6B75', chapter: 'details_and_venue', scale: 'establishing_wide', pos: 'distributed', light: 'cool_daylight', energy: 'quiet_still', comp: 2.85, imp: 2.5, blurry: 0.02, awkward: 0.01, shape: 'horizon' },
-        { title: '05_Stationery_Flatlay.jpg', aspect: 'square', bg: ['#F3EFE8', '#DDD5C7'], accent: '#8E735B', chapter: 'details_and_venue', scale: 'macro_detail', pos: 'center', light: 'warm_golden', energy: 'quiet_still', comp: 2.35, imp: 1.4, blurry: 0.04, awkward: 0.02, shape: 'cards' },
-        { title: '06_Bouquet_Silk.jpg', aspect: 'square', bg: ['#F2E8E1', '#D6BBAE'], accent: '#A86454', chapter: 'details_and_venue', scale: 'macro_detail', pos: 'right', light: 'warm_golden', energy: 'quiet_still', comp: 2.5, imp: 1.5, blurry: 0.06, awkward: 0.02, shape: 'botanical' },
-        { title: '07_Ceremony_Aisle_Wide.jpg', aspect: 'landscape', bg: ['#F2DFC8', '#D1A57E'], accent: '#7D4E38', chapter: 'ceremony', scale: 'establishing_wide', pos: 'left', light: 'warm_golden', energy: 'high_energy', comp: 2.92, imp: 2.95, blurry: 0.03, awkward: 0.04, shape: 'horizon' },
-        { title: '08_Vows_Emotion.jpg', aspect: 'portrait', bg: ['#EBDAC8', '#C69D7B'], accent: '#6B4230', chapter: 'ceremony', scale: 'portrait', pos: 'right', light: 'warm_golden', energy: 'warm_candid', comp: 2.82, imp: 2.9, blurry: 0.05, awkward: 0.06, shape: 'duo' },
-        { title: '09_Guest_Tears.jpg', aspect: 'portrait', bg: ['#E6D5C3', '#BF9A7A'], accent: '#5D3C2D', chapter: 'ceremony', scale: 'medium_action', pos: 'left', light: 'warm_golden', energy: 'warm_candid', comp: 2.4, imp: 2.2, blurry: 0.08, awkward: 0.07, shape: 'duo' },
-        { title: '10_Golden_Hour_Couple.jpg', aspect: 'landscape', bg: ['#F6D4A8', '#D68952'], accent: '#6D351A', chapter: 'portraits', scale: 'establishing_wide', pos: 'right', light: 'warm_golden', energy: 'quiet_still', comp: 2.96, imp: 2.88, blurry: 0.02, awkward: 0.02, shape: 'sun' },
-        { title: '11_Blurry_Test_Frame.jpg', aspect: 'landscape', bg: ['#D4CFC9', '#9E968E'], accent: '#5C554F', chapter: 'cocktail_and_candid', scale: 'medium_action', pos: 'center', light: 'neutral_indoor', energy: 'high_energy', comp: 0.7, imp: 0.6, blurry: 0.91, awkward: 0.78, shape: 'blur' },
-        { title: '12_Cocktail_Laughter.jpg', aspect: 'landscape', bg: ['#DCE5DF', '#9EB6A6'], accent: '#3F5D4B', chapter: 'cocktail_and_candid', scale: 'medium_action', pos: 'left', light: 'cool_daylight', energy: 'warm_candid', comp: 2.68, imp: 2.35, blurry: 0.06, awkward: 0.08, shape: 'duo' },
-        { title: '13_Garden_Toast.jpg', aspect: 'portrait', bg: ['#D7E2DC', '#99B2A4'], accent: '#3B5647', chapter: 'cocktail_and_candid', scale: 'portrait', pos: 'right', light: 'cool_daylight', energy: 'warm_candid', comp: 2.55, imp: 2.1, blurry: 0.07, awkward: 0.05, shape: 'arch' },
-        { title: '14_BestMan_Speech.jpg', aspect: 'landscape', bg: ['#3F342F', '#7A5944'], accent: '#E5B278', chapter: 'speeches', scale: 'medium_action', pos: 'left', light: 'moody_night', energy: 'warm_candid', comp: 2.72, imp: 2.65, blurry: 0.09, awkward: 0.06, shape: 'candle' },
-        { title: '15_Candlelight_Laugh.jpg', aspect: 'portrait', bg: ['#342B27', '#6E4F3D'], accent: '#E8B87E', chapter: 'speeches', scale: 'portrait', pos: 'center', light: 'moody_night', energy: 'high_energy', comp: 2.64, imp: 2.5, blurry: 0.08, awkward: 0.05, shape: 'candle' },
-        { title: '16_First_Dance_Sparklers.jpg', aspect: 'landscape', bg: ['#232026', '#563D49'], accent: '#F2C17D', chapter: 'party', scale: 'establishing_wide', pos: 'distributed', light: 'moody_night', energy: 'high_energy', comp: 2.91, imp: 2.92, blurry: 0.06, awkward: 0.03, shape: 'sparkle' },
+        { title: '01_Umarmung_im_Fensterlicht.jpg', sampleUrl: '/samples/w10_umarmung_fenster.jpg', aspect: 'portrait', bg: ['#F4E9DC', '#D8BFA8'], accent: '#9E6B52', chapter: 'getting_ready', scale: 'portrait', pos: 'left', light: 'warm_golden', energy: 'warm_candid', comp: 2.75, imp: 2.5, blurry: 0.04, awkward: 0.05, shape: 'arch' },
+        { title: '02_Brautstrauss_und_Ringe.jpg', sampleUrl: '/samples/w01_brautstrauss_ringe.jpg', aspect: 'landscape', bg: ['#EFECE6', '#D9D2C5'], accent: '#B89768', chapter: 'details_and_venue', scale: 'macro_detail', pos: 'center', light: 'warm_golden', energy: 'quiet_still', comp: 2.68, imp: 2.0, blurry: 0.03, awkward: 0.02, shape: 'rings' },
+        { title: '03_Ringe_im_Keramikschälchen.jpg', sampleUrl: '/samples/w13_ringe_detail.jpg', aspect: 'square', bg: ['#EAE6DF', '#C9C0B1'], accent: '#6B826E', chapter: 'details_and_venue', scale: 'macro_detail', pos: 'center', light: 'warm_golden', energy: 'quiet_still', comp: 2.52, imp: 1.7, blurry: 0.04, awkward: 0.02, shape: 'botanical' },
+        { title: '04_Innenhof_am_Morgen.jpg', sampleUrl: '/samples/w02_innenhof_tafel.jpg', aspect: 'landscape', bg: ['#D9E4E8', '#A5BDC6'], accent: '#4C6B75', chapter: 'details_and_venue', scale: 'establishing_wide', pos: 'distributed', light: 'warm_golden', energy: 'quiet_still', comp: 2.86, imp: 2.5, blurry: 0.02, awkward: 0.01, shape: 'horizon' },
+        { title: '05_Geluebde_und_Wildblumen.jpg', sampleUrl: '/samples/w09_geluebde_details.jpg', aspect: 'square', bg: ['#F3EFE8', '#DDD5C7'], accent: '#8E735B', chapter: 'details_and_venue', scale: 'macro_detail', pos: 'center', light: 'warm_golden', energy: 'quiet_still', comp: 2.48, imp: 1.65, blurry: 0.04, awkward: 0.02, shape: 'cards' },
+        { title: '06_Morgenkaffee_im_Atelier.jpg', sampleUrl: '/samples/e01_morgen_kaffee.jpg', aspect: 'square', bg: ['#F2E8E1', '#D6BBAE'], accent: '#A86454', chapter: 'getting_ready', scale: 'macro_detail', pos: 'right', light: 'warm_golden', energy: 'quiet_still', comp: 2.54, imp: 1.6, blurry: 0.05, awkward: 0.02, shape: 'botanical' },
+        { title: '07_Einzug_im_Steingarten.jpg', sampleUrl: '/samples/w03_trauung_gang.jpg', aspect: 'landscape', bg: ['#F2DFC8', '#D1A57E'], accent: '#7D4E38', chapter: 'ceremony', scale: 'establishing_wide', pos: 'left', light: 'warm_golden', energy: 'high_energy', comp: 2.92, imp: 2.95, blurry: 0.03, awkward: 0.04, shape: 'horizon' },
+        { title: '08_Lachen_unter_Olivenbaeumen.jpg', sampleUrl: '/samples/w04_portrait_oliven.jpg', aspect: 'portrait', bg: ['#EBDAC8', '#C69D7B'], accent: '#6B4230', chapter: 'portraits', scale: 'portrait', pos: 'right', light: 'warm_golden', energy: 'warm_candid', comp: 2.88, imp: 2.9, blurry: 0.04, awkward: 0.04, shape: 'duo' },
+        { title: '09_Abendtafel_im_Garten.jpg', sampleUrl: '/samples/w11_abendtafel_dusk.jpg', aspect: 'landscape', bg: ['#E6D5C3', '#BF9A7A'], accent: '#5D3C2D', chapter: 'details_and_venue', scale: 'establishing_wide', pos: 'distributed', light: 'moody_night', energy: 'quiet_still', comp: 2.55, imp: 2.2, blurry: 0.05, awkward: 0.03, shape: 'candle' },
+        { title: '10_Spaziergang_im_Abendlicht.jpg', sampleUrl: '/samples/w07_abendlicht_huegel.jpg', aspect: 'landscape', bg: ['#F6D4A8', '#D68952'], accent: '#6D351A', chapter: 'portraits', scale: 'establishing_wide', pos: 'right', light: 'warm_golden', energy: 'quiet_still', comp: 2.96, imp: 2.88, blurry: 0.02, awkward: 0.02, shape: 'sun' },
+        { title: '11_Verwackelte_Aufnahme.jpg', sampleUrl: '/samples/w12_verwackelt_empfang.jpg', aspect: 'landscape', bg: ['#D4CFC9', '#9E968E'], accent: '#5C554F', chapter: 'cocktail_and_candid', scale: 'medium_action', pos: 'center', light: 'neutral_indoor', energy: 'high_energy', comp: 0.7, imp: 0.6, blurry: 0.91, awkward: 0.78, shape: 'blur' },
+        { title: '12_Anstossen_auf_der_Terrasse.jpg', sampleUrl: '/samples/w05_empfang_terrasse.jpg', aspect: 'landscape', bg: ['#DCE5DF', '#9EB6A6'], accent: '#3F5D4B', chapter: 'cocktail_and_candid', scale: 'medium_action', pos: 'left', light: 'warm_golden', energy: 'warm_candid', comp: 2.68, imp: 2.35, blurry: 0.05, awkward: 0.06, shape: 'duo' },
+        { title: '13_Tischrede_bei_Kerzenschein.jpg', sampleUrl: '/samples/w06_reden_kerzenlicht.jpg', aspect: 'landscape', bg: ['#3F342F', '#7A5944'], accent: '#E5B278', chapter: 'speeches', scale: 'medium_action', pos: 'left', light: 'moody_night', energy: 'warm_candid', comp: 2.74, imp: 2.68, blurry: 0.07, awkward: 0.05, shape: 'candle' },
+        { title: '14_Abendessen_am_Holztisch.jpg', sampleUrl: '/samples/e03_abendessen_brot.jpg', aspect: 'portrait', bg: ['#D7E2DC', '#99B2A4'], accent: '#3B5647', chapter: 'cocktail_and_candid', scale: 'macro_detail', pos: 'right', light: 'warm_golden', energy: 'quiet_still', comp: 2.52, imp: 2.05, blurry: 0.05, awkward: 0.04, shape: 'arch' },
+        { title: '15_Tanz_unter_Lichterketten.jpg', sampleUrl: '/samples/w08_tanz_lichterketten.jpg', aspect: 'landscape', bg: ['#232026', '#563D49'], accent: '#F2C17D', chapter: 'party', scale: 'establishing_wide', pos: 'distributed', light: 'moody_night', energy: 'high_energy', comp: 2.91, imp: 2.92, blurry: 0.05, awkward: 0.03, shape: 'sparkle' },
+        { title: '16_Zweiter_Tanzmoment.jpg', sampleUrl: '/samples/w14_tanz_serie.jpg', aspect: 'landscape', bg: ['#232026', '#563D49'], accent: '#F2C17D', chapter: 'party', scale: 'medium_action', pos: 'center', light: 'moody_night', energy: 'high_energy', comp: 2.58, imp: 2.4, blurry: 0.09, awkward: 0.08, shape: 'sparkle' },
       ]
     : [
-        { title: '01_PourOver_Morning.jpg', aspect: 'portrait', bg: ['#F5E8D8', '#D6B898'], accent: '#7D4F32', chapter: 'morning_and_coffee', scale: 'macro_detail', pos: 'center', light: 'warm_golden', energy: 'quiet_still', comp: 2.78, imp: 2.4, blurry: 0.03, awkward: 0.01, shape: 'rings' },
-        { title: '02_Sunlit_Kitchen.jpg', aspect: 'landscape', bg: ['#F7EAD9', '#DFC09C'], accent: '#8E5C3B', chapter: 'morning_and_coffee', scale: 'establishing_wide', pos: 'left', light: 'warm_golden', energy: 'quiet_still', comp: 2.88, imp: 2.65, blurry: 0.02, awkward: 0.02, shape: 'horizon' },
-        { title: '03_Park_Walk_Wide.jpg', aspect: 'landscape', bg: ['#D7E5DE', '#96B5A5'], accent: '#3B5C4A', chapter: 'out_and_about', scale: 'establishing_wide', pos: 'right', light: 'cool_daylight', energy: 'quiet_still', comp: 2.91, imp: 2.75, blurry: 0.03, awkward: 0.02, shape: 'horizon' },
-        { title: '04_Street_Corner.jpg', aspect: 'portrait', bg: ['#DCE4EA', '#9CB0BF'], accent: '#3F5666', chapter: 'out_and_about', scale: 'medium_action', pos: 'left', light: 'cool_daylight', energy: 'warm_candid', comp: 2.52, imp: 2.1, blurry: 0.06, awkward: 0.04, shape: 'arch' },
-        { title: '05_Sourdough_Loaf.jpg', aspect: 'square', bg: ['#EFE5D8', '#D1B89A'], accent: '#8C5E35', chapter: 'food_and_home', scale: 'macro_detail', pos: 'center', light: 'warm_golden', energy: 'quiet_still', comp: 2.6, imp: 1.9, blurry: 0.04, awkward: 0.01, shape: 'rings' },
-        { title: '06_Ceramic_Mug.jpg', aspect: 'square', bg: ['#ECE6DE', '#C9BEB0'], accent: '#6E5B4B', chapter: 'small_details', scale: 'macro_detail', pos: 'center', light: 'warm_golden', energy: 'quiet_still', comp: 2.48, imp: 1.7, blurry: 0.05, awkward: 0.01, shape: 'cards' },
-        { title: '07_Monstera_Shadow.jpg', aspect: 'square', bg: ['#E6ECE6', '#B9C9BA'], accent: '#48634B', chapter: 'small_details', scale: 'macro_detail', pos: 'distributed', light: 'warm_golden', energy: 'quiet_still', comp: 2.55, imp: 1.8, blurry: 0.03, awkward: 0.01, shape: 'botanical' },
-        { title: '08_Open_Notebook.jpg', aspect: 'square', bg: ['#F2EDE4', '#D5CBB9'], accent: '#7D6852', chapter: 'small_details', scale: 'macro_detail', pos: 'right', light: 'warm_golden', energy: 'quiet_still', comp: 2.4, imp: 1.6, blurry: 0.04, awkward: 0.01, shape: 'cards' },
-        { title: '09_Friends_Cafe.jpg', aspect: 'landscape', bg: ['#EBDCCB', '#C6A384'], accent: '#6B4631', chapter: 'people_and_moments', scale: 'medium_action', pos: 'left', light: 'warm_golden', energy: 'warm_candid', comp: 2.8, imp: 2.7, blurry: 0.05, awkward: 0.05, shape: 'duo' },
-        { title: '10_Candid_Laugh.jpg', aspect: 'portrait', bg: ['#E7D6C4', '#BF9B7D'], accent: '#5E3C2A', chapter: 'people_and_moments', scale: 'portrait', pos: 'right', light: 'warm_golden', energy: 'high_energy', comp: 2.74, imp: 2.6, blurry: 0.06, awkward: 0.04, shape: 'duo' },
-        { title: '11_Pocket_Accidental.jpg', aspect: 'landscape', bg: ['#CFCBC6', '#8E8882'], accent: '#4E4944', chapter: 'out_and_about', scale: 'other', pos: 'center', light: 'neutral_indoor', energy: 'other', comp: 0.5, imp: 0.4, blurry: 0.94, awkward: 0.65, shape: 'blur' },
-        { title: '12_Pasta_Dinner.jpg', aspect: 'landscape', bg: ['#E9D5C0', '#C49A74'], accent: '#7A4428', chapter: 'food_and_home', scale: 'medium_action', pos: 'distributed', light: 'warm_golden', energy: 'warm_candid', comp: 2.62, imp: 2.3, blurry: 0.05, awkward: 0.02, shape: 'rings' },
-        { title: '13_Reading_Nook.jpg', aspect: 'portrait', bg: ['#E6E2DC', '#BEB6AA'], accent: '#595047', chapter: 'food_and_home', scale: 'portrait', pos: 'left', light: 'neutral_indoor', energy: 'quiet_still', comp: 2.66, imp: 2.25, blurry: 0.04, awkward: 0.03, shape: 'arch' },
-        { title: '14_Golden_Skyline.jpg', aspect: 'landscape', bg: ['#F2C694', '#C97A4B'], accent: '#5E2E19', chapter: 'evening_vibes', scale: 'establishing_wide', pos: 'distributed', light: 'warm_golden', energy: 'quiet_still', comp: 2.95, imp: 2.85, blurry: 0.02, awkward: 0.01, shape: 'sun' },
-        { title: '15_Lamp_Glow.jpg', aspect: 'portrait', bg: ['#342B28', '#6B4F40'], accent: '#E5B47A', chapter: 'evening_vibes', scale: 'portrait', pos: 'right', light: 'moody_night', energy: 'quiet_still', comp: 2.58, imp: 2.2, blurry: 0.07, awkward: 0.03, shape: 'candle' },
-        { title: '16_Night_Bistro.jpg', aspect: 'landscape', bg: ['#24222A', '#513D48'], accent: '#F0C078', chapter: 'evening_vibes', scale: 'establishing_wide', pos: 'left', light: 'moody_night', energy: 'warm_candid', comp: 2.84, imp: 2.72, blurry: 0.05, awkward: 0.03, shape: 'sparkle' },
+        { title: '01_Morgenkaffee_und_Croissants.jpg', sampleUrl: '/samples/e01_morgen_kaffee.jpg', aspect: 'landscape', bg: ['#F5E8D8', '#D6B898'], accent: '#7D4F32', chapter: 'morning_and_coffee', scale: 'macro_detail', pos: 'center', light: 'warm_golden', energy: 'quiet_still', comp: 2.82, imp: 2.5, blurry: 0.03, awkward: 0.01, shape: 'rings' },
+        { title: '02_Blumen_am_Morgenfenster.jpg', sampleUrl: '/samples/w01_brautstrauss_ringe.jpg', aspect: 'landscape', bg: ['#F7EAD9', '#DFC09C'], accent: '#8E5C3B', chapter: 'morning_and_coffee', scale: 'establishing_wide', pos: 'left', light: 'warm_golden', energy: 'quiet_still', comp: 2.84, imp: 2.6, blurry: 0.02, awkward: 0.02, shape: 'horizon' },
+        { title: '03_Altstadtgasse_am_Nachmittag.jpg', sampleUrl: '/samples/e02_gasse_spaziergang.jpg', aspect: 'landscape', bg: ['#D7E5DE', '#96B5A5'], accent: '#3B5C4A', chapter: 'out_and_about', scale: 'establishing_wide', pos: 'center', light: 'warm_golden', energy: 'quiet_still', comp: 2.91, imp: 2.75, blurry: 0.03, awkward: 0.02, shape: 'horizon' },
+        { title: '04_Hügelweg_bei_Sonnenuntergang.jpg', sampleUrl: '/samples/w07_abendlicht_huegel.jpg', aspect: 'landscape', bg: ['#DCE4EA', '#9CB0BF'], accent: '#3F5666', chapter: 'out_and_about', scale: 'establishing_wide', pos: 'right', light: 'warm_golden', energy: 'quiet_still', comp: 2.88, imp: 2.7, blurry: 0.04, awkward: 0.03, shape: 'horizon' },
+        { title: '05_Sauerteig_und_Olivenoel.jpg', sampleUrl: '/samples/e03_abendessen_brot.jpg', aspect: 'square', bg: ['#EFE5D8', '#D1B89A'], accent: '#8C5E35', chapter: 'food_and_home', scale: 'macro_detail', pos: 'center', light: 'warm_golden', energy: 'quiet_still', comp: 2.68, imp: 2.1, blurry: 0.04, awkward: 0.01, shape: 'rings' },
+        { title: '06_Notizbuch_und_Wildblumen.jpg', sampleUrl: '/samples/w09_geluebde_details.jpg', aspect: 'square', bg: ['#ECE6DE', '#C9BEB0'], accent: '#6E5B4B', chapter: 'small_details', scale: 'macro_detail', pos: 'center', light: 'warm_golden', energy: 'quiet_still', comp: 2.56, imp: 1.9, blurry: 0.04, awkward: 0.01, shape: 'cards' },
+        { title: '07_Steinhof_mit_Olivenbaeumen.jpg', sampleUrl: '/samples/w02_innenhof_tafel.jpg', aspect: 'square', bg: ['#E6ECE6', '#B9C9BA'], accent: '#48634B', chapter: 'out_and_about', scale: 'establishing_wide', pos: 'distributed', light: 'warm_golden', energy: 'quiet_still', comp: 2.55, imp: 1.95, blurry: 0.03, awkward: 0.01, shape: 'botanical' },
+        { title: '08_Kleine_Schale_im_Sonnenlicht.jpg', sampleUrl: '/samples/w13_ringe_detail.jpg', aspect: 'square', bg: ['#F2EDE4', '#D5CBB9'], accent: '#7D6852', chapter: 'small_details', scale: 'macro_detail', pos: 'right', light: 'warm_golden', energy: 'quiet_still', comp: 2.44, imp: 1.7, blurry: 0.04, awkward: 0.01, shape: 'cards' },
+        { title: '09_Nachmittagssonne_im_Wohnzimmer.jpg', sampleUrl: '/samples/e04_hund_sonne.jpg', aspect: 'portrait', bg: ['#EBDCCB', '#C6A384'], accent: '#6B4631', chapter: 'people_and_moments', scale: 'portrait', pos: 'left', light: 'warm_golden', energy: 'warm_candid', comp: 2.86, imp: 2.75, blurry: 0.04, awkward: 0.03, shape: 'duo' },
+        { title: '10_Gemeinsames_Lachen.jpg', sampleUrl: '/samples/w10_umarmung_fenster.jpg', aspect: 'portrait', bg: ['#E7D6C4', '#BF9B7D'], accent: '#5E3C2A', chapter: 'people_and_moments', scale: 'portrait', pos: 'right', light: 'neutral_indoor', energy: 'warm_candid', comp: 2.76, imp: 2.65, blurry: 0.05, awkward: 0.04, shape: 'duo' },
+        { title: '11_Verwackeltes_Unterwegsbild.jpg', sampleUrl: '/samples/e06_verwackelt_unterwegs.jpg', aspect: 'landscape', bg: ['#CFCBC6', '#8E8882'], accent: '#4E4944', chapter: 'out_and_about', scale: 'other', pos: 'center', light: 'neutral_indoor', energy: 'other', comp: 0.5, imp: 0.4, blurry: 0.94, awkward: 0.65, shape: 'blur' },
+        { title: '12_Abendessen_auf_der_Terrasse.jpg', sampleUrl: '/samples/w05_empfang_terrasse.jpg', aspect: 'landscape', bg: ['#E9D5C0', '#C49A74'], accent: '#7A4428', chapter: 'people_and_moments', scale: 'medium_action', pos: 'distributed', light: 'warm_golden', energy: 'warm_candid', comp: 2.64, imp: 2.35, blurry: 0.05, awkward: 0.02, shape: 'rings' },
+        { title: '13_Unter_Olivenbaeumen.jpg', sampleUrl: '/samples/w04_portrait_oliven.jpg', aspect: 'portrait', bg: ['#E6E2DC', '#BEB6AA'], accent: '#595047', chapter: 'people_and_moments', scale: 'portrait', pos: 'left', light: 'warm_golden', energy: 'warm_candid', comp: 2.7, imp: 2.4, blurry: 0.04, awkward: 0.03, shape: 'arch' },
+        { title: '14_Kuestenklippen_im_Abendrot.jpg', sampleUrl: '/samples/e05_kueste_sonnenuntergang.jpg', aspect: 'landscape', bg: ['#F2C694', '#C97A4B'], accent: '#5E2E19', chapter: 'evening_vibes', scale: 'establishing_wide', pos: 'distributed', light: 'warm_golden', energy: 'quiet_still', comp: 2.95, imp: 2.88, blurry: 0.02, awkward: 0.01, shape: 'sun' },
+        { title: '15_Kerzenschein_am_Gartentisch.jpg', sampleUrl: '/samples/w11_abendtafel_dusk.jpg', aspect: 'portrait', bg: ['#342B28', '#6B4F40'], accent: '#E5B47A', chapter: 'evening_vibes', scale: 'establishing_wide', pos: 'right', light: 'moody_night', energy: 'quiet_still', comp: 2.62, imp: 2.3, blurry: 0.06, awkward: 0.03, shape: 'candle' },
+        { title: '16_Lichterabend_im_Freien.jpg', sampleUrl: '/samples/w06_reden_kerzenlicht.jpg', aspect: 'landscape', bg: ['#24222A', '#513D48'], accent: '#F0C078', chapter: 'evening_vibes', scale: 'medium_action', pos: 'left', light: 'moody_night', energy: 'warm_candid', comp: 2.84, imp: 2.72, blurry: 0.05, awkward: 0.03, shape: 'sparkle' },
       ];
+}
 
+function drawProceduralSampleFallback(ctx, w, h, spec) {
+  const grad = ctx.createLinearGradient(0, 0, w, h);
+  grad.addColorStop(0, spec.bg[0]);
+  grad.addColorStop(1, spec.bg[1]);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.save();
+  if (spec.shape === 'horizon') {
+    ctx.fillStyle = `${spec.accent}28`;
+    ctx.fillRect(0, h * 0.62, w, h * 0.38);
+    ctx.fillStyle = `${spec.accent}44`;
+    ctx.beginPath();
+    ctx.arc(spec.pos === 'left' ? w * 0.28 : spec.pos === 'right' ? w * 0.72 : w * 0.5, h * 0.42, Math.min(w, h) * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (spec.shape === 'sun') {
+    const sunX = spec.pos === 'right' ? w * 0.72 : w * 0.5;
+    const sunGrad = ctx.createRadialGradient(sunX, h * 0.38, 12, sunX, h * 0.38, w * 0.35);
+    sunGrad.addColorStop(0, '#FFF6E5CC');
+    sunGrad.addColorStop(1, '#FFF6E500');
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = `${spec.accent}55`;
+    ctx.beginPath();
+    ctx.arc(sunX, h * 0.68, w * 0.12, Math.PI, 0);
+    ctx.fill();
+  } else if (spec.shape === 'blur') {
+    ctx.fillStyle = '#FFFFFF33';
+    for (let i = 0; i < 8; i++) ctx.fillRect(0, i * (h / 8), w, h / 16);
+  } else {
+    ctx.fillStyle = `${spec.accent}24`;
+    ctx.fillRect(w * 0.2, h * 0.22, w * 0.6, h * 0.56);
+  }
+  ctx.restore();
+}
+
+function loadHtmlImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Failed to load ${url}`));
+    img.src = url;
+  });
+}
+
+function generateSamplePhotos(presetId) {
+  const specs = getSamplePhotoSpecs(presetId);
   const baseTime = Date.now() - 1000 * 60 * 60 * 12;
 
   return specs.map((spec, idx) => {
@@ -689,101 +746,7 @@ function generateSamplePhotos(presetId) {
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d');
-
-    // Gradient backdrop
-    const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, spec.bg[0]);
-    grad.addColorStop(1, spec.bg[1]);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle artistic composition shapes
-    ctx.save();
-    if (spec.shape === 'horizon') {
-      ctx.fillStyle = `${spec.accent}28`;
-      ctx.fillRect(0, h * 0.62, w, h * 0.38);
-      ctx.fillStyle = `${spec.accent}44`;
-      ctx.beginPath();
-      ctx.arc(spec.pos === 'left' ? w * 0.28 : spec.pos === 'right' ? w * 0.72 : w * 0.5, h * 0.42, Math.min(w, h) * 0.16, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (spec.shape === 'sun') {
-      const sunX = spec.pos === 'right' ? w * 0.72 : w * 0.5;
-      const sunGrad = ctx.createRadialGradient(sunX, h * 0.38, 12, sunX, h * 0.38, w * 0.35);
-      sunGrad.addColorStop(0, '#FFF6E5CC');
-      sunGrad.addColorStop(1, '#FFF6E500');
-      ctx.fillStyle = sunGrad;
-      ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = `${spec.accent}55`;
-      ctx.beginPath();
-      ctx.arc(sunX, h * 0.68, w * 0.12, Math.PI, 0);
-      ctx.fill();
-    } else if (spec.shape === 'arch') {
-      ctx.strokeStyle = `${spec.accent}66`;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(w * 0.16, h * 0.12, w * 0.68, h * 0.76, [180, 180, 8, 8]);
-      ctx.stroke();
-      ctx.fillStyle = `${spec.accent}26`;
-      ctx.fill();
-    } else if (spec.shape === 'rings') {
-      ctx.strokeStyle = `${spec.accent}88`;
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.arc(w * 0.44, h * 0.5, w * 0.14, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(w * 0.56, h * 0.52, w * 0.14, 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (spec.shape === 'botanical') {
-      ctx.fillStyle = `${spec.accent}40`;
-      for (let i = 0; i < 5; i++) {
-        ctx.save();
-        ctx.translate(w * 0.5, h * 0.55);
-        ctx.rotate((i - 2) * 0.38);
-        ctx.beginPath();
-        ctx.ellipse(0, -h * 0.15, w * 0.07, h * 0.2, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-    } else if (spec.shape === 'duo') {
-      const cx = spec.pos === 'left' ? w * 0.34 : spec.pos === 'right' ? w * 0.66 : w * 0.5;
-      ctx.fillStyle = `${spec.accent}44`;
-      ctx.beginPath();
-      ctx.arc(cx - 38, h * 0.42, 42, 0, Math.PI * 2);
-      ctx.arc(cx + 38, h * 0.45, 38, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = `${spec.accent}2E`;
-      ctx.beginPath();
-      ctx.roundRect(cx - 95, h * 0.54, 190, h * 0.35, [60, 60, 0, 0]);
-      ctx.fill();
-    } else if (spec.shape === 'candle' || spec.shape === 'sparkle') {
-      for (let i = 0; i < 14; i++) {
-        const px = ((i * 137) % 80 + 10) / 100 * w;
-        const py = ((i * 89) % 70 + 15) / 100 * h;
-        const r = (i % 4 + 2) * 4;
-        const g = ctx.createRadialGradient(px, py, 1, px, py, r * 3);
-        g.addColorStop(0, `${spec.accent}DD`);
-        g.addColorStop(1, `${spec.accent}00`);
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(px, py, r * 3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else if (spec.shape === 'blur') {
-      ctx.fillStyle = '#FFFFFF33';
-      for (let i = 0; i < 8; i++) {
-        ctx.fillRect(0, i * (h / 8), w, h / 16);
-      }
-    } else {
-      ctx.fillStyle = `${spec.accent}24`;
-      ctx.fillRect(w * 0.2, h * 0.22, w * 0.6, h * 0.56);
-    }
-    ctx.restore();
-
-    // Subtle film frame & editorial label
-    ctx.fillStyle = spec.light === 'moody_night' ? 'rgba(255,255,255,0.75)' : 'rgba(28,25,23,0.55)';
-    ctx.font = '500 13px Georgia, serif';
-    ctx.fillText(spec.title.replace('.jpg', '').replace(/_/g, ' '), 22, h - 22);
+    drawProceduralSampleFallback(ctx, w, h, spec);
 
     const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
     const base64NoPrefix = dataUrl.split(',')[1];
@@ -809,6 +772,66 @@ function generateSamplePhotos(presetId) {
       sampleHint: spec,
     };
   });
+}
+
+async function loadSamplePhotosAsync(presetId) {
+  const specs = getSamplePhotoSpecs(presetId);
+  const baseTime = Date.now() - 1000 * 60 * 60 * 12;
+
+  return Promise.all(
+    specs.map(async (spec, idx) => {
+      const w = spec.aspect === 'landscape' ? 768 : spec.aspect === 'portrait' ? 540 : 640;
+      const h = spec.aspect === 'landscape' ? 512 : spec.aspect === 'portrait' ? 720 : 640;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+
+      try {
+        const img = await loadHtmlImage(spec.sampleUrl);
+        const srcAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+        const dstAspect = w / h;
+        let sx = 0;
+        let sy = 0;
+        let sw = img.naturalWidth;
+        let sh = img.naturalHeight;
+        if (srcAspect > dstAspect) {
+          sw = img.naturalHeight * dstAspect;
+          sx = (img.naturalWidth - sw) * 0.5;
+        } else {
+          sh = img.naturalWidth / dstAspect;
+          sy = (img.naturalHeight - sh) * 0.5;
+        }
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+      } catch {
+        drawProceduralSampleFallback(ctx, w, h, spec);
+      }
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+      const base64NoPrefix = dataUrl.split(',')[1];
+      const resizedBytes = Math.round((base64NoPrefix.length * 3) / 4);
+      const fingerprint = computeVisualFingerprintFromCanvas(canvas);
+
+      return {
+        id: `sample_${presetId}_${idx}_${Date.now()}`,
+        name: spec.title,
+        dataUrl,
+        base64NoPrefix,
+        originalBytes: resizedBytes * 4,
+        resizedBytes,
+        width: w,
+        height: h,
+        aspect: spec.aspect,
+        fingerprint,
+        lastModified: baseTime + idx * 1000 * 60 * 35,
+        status: 'pending',
+        latencyMs: null,
+        answers: null,
+        error: null,
+        sampleHint: spec,
+      };
+    })
+  );
 }
 
 // ============================================================================
@@ -2002,7 +2025,7 @@ export default function App() {
   const [unlockedStage, setUnlockedStage] = useState(1); // Widmung & Geschichte unlocked from start
   const [gateHint, setGateHint] = useState('Gib Titel & Widmung ein — sie erscheinen live auf der Buchseite');
   const [transitionWhisper, setTransitionWhisper] = useState(null);
-  const [bookBindingId, setBookBindingId] = useState('terracotta');
+  const [bookBindingId, setBookBindingId] = useState('vermilion');
   const [foilFinishId, setFoilFinishId] = useState('gold');
   const [dedicationText, setDedicationText] = useState('In Erinnerung an…');
   const sceneStateRef = useRef({
@@ -2853,15 +2876,26 @@ export default function App() {
     }
   };
 
-  const handleLoadSamples = () => {
+  const handleLoadSamples = async () => {
     const samplePreset = activePresetId === 'everyday' ? 'everyday' : 'wedding';
-    const samples = generateSamplePhotos(samplePreset);
-    setPhotos(samples);
-    const nextUnlock = Math.max(unlockedStageRef.current, 3);
-    unlockedStageRef.current = nextUnlock;
-    setUnlockedStage(nextUnlock);
-    setGateHint('16 Beispielfotos auf dem Stapel · Weiter zur Kuratierung');
-    showToast('16 Beispielfotos auf den Tisch gelegt.', 'success');
+    showToast('Lege 16 Beispielfotos auf den Tisch…');
+    try {
+      const samples = await loadSamplePhotosAsync(samplePreset);
+      setPhotos(samples);
+      const nextUnlock = Math.max(unlockedStageRef.current, 3);
+      unlockedStageRef.current = nextUnlock;
+      setUnlockedStage(nextUnlock);
+      setGateHint('16 Beispielfotos auf dem Stapel · Weiter zur Kuratierung');
+      showToast('16 Beispielfotos auf den Tisch gelegt.', 'success');
+    } catch {
+      const samples = generateSamplePhotos(samplePreset);
+      setPhotos(samples);
+      const nextUnlock = Math.max(unlockedStageRef.current, 3);
+      unlockedStageRef.current = nextUnlock;
+      setUnlockedStage(nextUnlock);
+      setGateHint('16 Beispielfotos auf dem Stapel · Weiter zur Kuratierung');
+      showToast('16 Beispielfotos auf den Tisch gelegt.', 'success');
+    }
   };
 
   const handleRunClassification = async () => {
@@ -3151,7 +3185,7 @@ export default function App() {
         const leftPhotos = pick(0, countFor(leftLayout));
         const rightPhotos = pick(3, countFor(rightLayout));
         const ch = leftPhotos[0]?.answers?.story_chapter
-          ? getChoiceValue(leftPhotos[0].answers.story_chapter).replace(/_/g, ' ')
+          ? formatChapterLabel(getChoiceValue(leftPhotos[0].answers.story_chapter))
           : storyTitle || 'Folio';
         previewBeat += 1;
         const nextPreview = {
@@ -4083,30 +4117,38 @@ export default function App() {
       <div
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="relative w-full p-[7px] sm:p-[10px] rounded-[8px] shadow-2xl transition-colors duration-300"
-        style={{ backgroundColor: activeBinding.coverBg }}
+        className="relative w-full p-[8px] sm:p-[11px] rounded-[8px] shadow-[0_28px_70px_rgba(0,0,0,0.62)] transition-colors duration-300"
+        style={{
+          backgroundColor: activeBinding.coverBg,
+          backgroundImage:
+            'repeating-linear-gradient(0deg, rgba(255,255,255,0.035) 0px, rgba(255,255,255,0.035) 1px, transparent 1px, transparent 3px), repeating-linear-gradient(90deg, rgba(0,0,0,0.04) 0px, rgba(0,0,0,0.04) 1px, transparent 1px, transparent 3px)',
+          boxShadow:
+            '0 28px 70px rgba(0,0,0,0.62), inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -1px 0 rgba(0,0,0,0.28)',
+        }}
       >
         <div
-          className="pointer-events-none hidden sm:block absolute inset-y-[10px] rounded-l-[2px] border-y border-l border-[#D5CFC4]"
+          className="pointer-events-none hidden sm:block absolute inset-y-[11px] rounded-l-[2px] border-y border-l border-[#C9C1B4]"
           style={{
-            left: `${10 - leftStackPx}px`,
+            left: `${11 - leftStackPx}px`,
             width: `${leftStackPx}px`,
             background:
-              'repeating-linear-gradient(90deg, #FAF8F4 0px, #FAF8F4 1.5px, #E4DFD5 1.5px, #E4DFD5 3px)',
+              'repeating-linear-gradient(90deg, #F6F1E7 0px, #F6F1E7 1.4px, #DDD5C7 1.4px, #DDD5C7 2.8px)',
+            boxShadow: '-3px 0 8px rgba(0,0,0,0.28)',
           }}
         />
         <div
-          className="pointer-events-none hidden sm:block absolute inset-y-[10px] rounded-r-[2px] border-y border-r border-[#D5CFC4]"
+          className="pointer-events-none hidden sm:block absolute inset-y-[11px] rounded-r-[2px] border-y border-r border-[#C9C1B4]"
           style={{
-            right: `${10 - rightStackPx}px`,
+            right: `${11 - rightStackPx}px`,
             width: `${rightStackPx}px`,
             background:
-              'repeating-linear-gradient(90deg, #FAF8F4 0px, #FAF8F4 1.5px, #E4DFD5 1.5px, #E4DFD5 3px)',
+              'repeating-linear-gradient(90deg, #F6F1E7 0px, #F6F1E7 1.4px, #DDD5C7 1.4px, #DDD5C7 2.8px)',
+            boxShadow: '3px 0 8px rgba(0,0,0,0.28)',
           }}
         />
 
         <div
-          className="relative w-full bg-[#FCFBF8] rounded-[3px] overflow-hidden flex border border-[#DDD8CE]"
+          className="relative w-full bg-[#F6F1E7] rounded-[3px] overflow-hidden flex border border-[#D4CCB9] shadow-[inset_0_0_24px_rgba(78,62,44,0.08)]"
           style={{ aspectRatio: String(activeBinding.spreadRatio || 1.6) }}
         >
           {spread.type === 'twoPageSpread' && spread.photos[0] ? (
@@ -4233,6 +4275,7 @@ export default function App() {
         spreadPreview={bindingCraft.spreadPreview}
         activeBinding={activeBinding}
         foilFinishId={foilFinishId}
+        coverPhotoUrl={coverPhoto?.dataUrl || null}
         canOpenBook={compiledBook.spreads.length > 0}
         onSelectBinding={(id) => setBookBindingId(id)}
         onOpenBook={() => enterFullScreen(0)}

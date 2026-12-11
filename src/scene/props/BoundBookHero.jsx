@@ -2,17 +2,23 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { BOOK_BINDINGS, FOIL_FINISHES, TABLE_LAYOUT } from '../sceneConfig';
-import { createBoundCoverTextureSet } from '../textures/coverTexture';
+import {
+  createSpineTexture,
+  loadBindingPbrPack,
+  loadPageEdgesPbr,
+} from '../textures/coverTexture';
 import { createLinenClothTextures, createPageEdgeTexture } from '../textures/proceduralTextures';
 import { createPinkedSwatchGeometry, ContactBlob } from './AtelierProps';
 
-const SWATCH_BINDINGS = ['terracotta', 'forest', 'ivory', 'index', 'cobalt'];
+const SWATCH_BINDINGS = ['vermilion', 'pebbled-cream', 'ivory', 'index', 'cobalt'];
 
 export default function BoundBookHero({
   sceneStateRef,
   activeBinding,
   foilFinishId,
   storyTitle,
+  chapters,
+  coverPhotoUrl,
   activeZone,
   canOpenBook,
   onSelectBinding,
@@ -22,11 +28,16 @@ export default function BoundBookHero({
   const coverHingeRef = useRef(null);
   const swatchesGroupRef = useRef(null);
   const bookBlobRef = useRef(null);
+  const coverTopMatRef = useRef(null);
   const [bookHovered, setBookHovered] = useState(false);
 
-  const coverTextures = useMemo(() => createBoundCoverTextureSet(), []);
+  const [pbrMaps, setPbrMaps] = useState(null);
+  const [pageEdgesPbr, setPageEdgesPbr] = useState(null);
+  const [insetPhotoImage, setInsetPhotoImage] = useState(null);
+
+  const spineTextures = useMemo(() => createSpineTexture(), []);
   const linenTextures = useMemo(() => createLinenClothTextures(), []);
-  const pageEdgeTex = useMemo(() => createPageEdgeTexture(), []);
+  const fallbackPageEdgeTex = useMemo(() => createPageEdgeTexture(), []);
   const pinkedGeo = useMemo(() => createPinkedSwatchGeometry(0.088, 12, 0.0026), []);
   const ribbonGeo = useMemo(() => {
     const s = new THREE.Shape();
@@ -43,24 +54,108 @@ export default function BoundBookHero({
     return g;
   }, []);
 
+  // 1. Lazy-load page-edges-albedo.png + derived normal map once
   useEffect(() => {
-    coverTextures.render({
+    let cancelled = false;
+    loadPageEdgesPbr()
+      .then((res) => {
+        if (!cancelled) setPageEdgesPbr(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 2. Decode tipped-in cover photo HTMLImageElement whenever coverPhotoUrl changes
+  useEffect(() => {
+    if (!coverPhotoUrl) {
+      setInsetPhotoImage(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (!cancelled) setInsetPhotoImage(img);
+    };
+    img.onerror = () => {
+      if (!cancelled) setInsetPhotoImage(null);
+    };
+    img.src = coverPhotoUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [coverPhotoUrl]);
+
+  // 3. Lazy-load active binding's PBR pack & procedurally stamp title/foil/photo
+  useEffect(() => {
+    let cancelled = false;
+    loadBindingPbrPack(activeBinding)
+      .then((pack) => {
+        if (cancelled) return;
+        const aspect = (activeBinding?.bookWidth3D || 0.23) / (activeBinding?.bookHeight3D || 0.29);
+        const stamped = pack.compositor.stamp({
+          title: storyTitle || 'UNSERE GESCHICHTE',
+          subtitle: '2026',
+          foilFinish: foilFinishId || activeBinding?.defaultFinish || 'gold',
+          inkColor: activeBinding?.inkColor || '#2A1E18',
+          clothRoughness: activeBinding?.roughness ?? 0.86,
+          layout: activeBinding?.pbrLayout || 'vermilion',
+          aspect,
+          insetPhotoImage,
+          showInsetPhoto: Boolean(activeBinding?.hasPhotoPlaque && insetPhotoImage),
+          photoMonochrome: Boolean(activeBinding?.photoMonochrome),
+          passepartoutColor: activeBinding?.passepartoutColor || null,
+          plaqueRect: activeBinding?.plaqueRect || null,
+          chapters,
+        });
+        setPbrMaps({ layout: activeBinding?.pbrLayout || 'vermilion', ...stamped });
+        if (coverTopMatRef.current) {
+          coverTopMatRef.current.needsUpdate = true;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBinding, foilFinishId, storyTitle, insetPhotoImage, chapters]);
+
+  // Preload swatch PBR packs quietly once user reaches Zone 4+ so swatch clicks in Zone 5 are instant
+  useEffect(() => {
+    if (activeZone < 3) return;
+    let cancelled = false;
+    const queue = BOOK_BINDINGS.filter((b) => b.id !== activeBinding?.id);
+    (async () => {
+      for (const b of queue) {
+        if (cancelled) break;
+        await loadBindingPbrPack(b).catch(() => {});
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeZone, activeBinding?.id]);
+
+  // 4. Sync rounded spine texture
+  useEffect(() => {
+    spineTextures.render({
       binding: activeBinding,
       foilId: foilFinishId,
       storyTitle: storyTitle || 'UNSERE GESCHICHTE',
       subtitle: '2026',
     });
-  }, [coverTextures, activeBinding, foilFinishId, storyTitle]);
+  }, [spineTextures, activeBinding, foilFinishId, storyTitle]);
 
   useEffect(() => {
     return () => {
-      coverTextures.dispose();
+      spineTextures.dispose();
       linenTextures.bumpMap.dispose();
-      pageEdgeTex.dispose();
+      fallbackPageEdgeTex.dispose();
       pinkedGeo.dispose();
       ribbonGeo.dispose();
     };
-  }, [coverTextures, linenTextures, pageEdgeTex, pinkedGeo, ribbonGeo]);
+  }, [spineTextures, linenTextures, fallbackPageEdgeTex, pinkedGeo, ribbonGeo]);
 
   useEffect(() => {
     if (bookHovered && activeZone === 5 && canOpenBook) {
@@ -91,7 +186,7 @@ export default function BoundBookHero({
     scaleRef.current.x = THREE.MathUtils.damp(scaleRef.current.x, targetW / baseW, 7, dt);
     scaleRef.current.z = THREE.MathUtils.damp(scaleRef.current.z, targetH / baseH, 7, dt);
 
-    // Seamless 3D book open progress (0 = closed on table, 1 = lifted & cover hinged open!)
+    // Seamless 3D book open progress (0 = closed on table, 1 = lifted & cover hinged open)
     const targetOpen = s.bookOpenTarget || 0;
     openAnimRef.current = THREE.MathUtils.damp(openAnimRef.current, targetOpen, 5.2, dt);
     s.bookOpenCurrent = openAnimRef.current;
@@ -121,17 +216,23 @@ export default function BoundBookHero({
       );
     }
 
-    // Physically hinge the front hardcover open around the left spine!
+    // Physically hinge the front hardcover open around the left spine
     if (coverHingeRef.current) {
-      const hingeAngle = op * Math.PI * 0.84; // opens smoothly to ~151 degrees
+      const hingeAngle = op * Math.PI * 0.84;
       coverHingeRef.current.rotation.z = hingeAngle;
     }
 
     // Contact shadow follows the book's footprint and softens away as it lifts
     if (bookBlobRef.current) {
-      bookBlobRef.current.scale.set(scaleRef.current.x * (1 + op * 0.35), 1, scaleRef.current.z * (1 + op * 0.35));
+      bookBlobRef.current.scale.set(
+        scaleRef.current.x * (1 + op * 0.35),
+        1,
+        scaleRef.current.z * (1 + op * 0.35)
+      );
       bookBlobRef.current.material.opacity = 0.5 * (1 - op * 0.7);
-      if (bookGroupRef.current) bookBlobRef.current.rotation.y = bookGroupRef.current.rotation.y - 0.03;
+      if (bookGroupRef.current) {
+        bookBlobRef.current.rotation.y = bookGroupRef.current.rotation.y - 0.03;
+      }
     }
 
     // Gently clear swatches out of the clean Zone 6 hero corner
@@ -154,14 +255,19 @@ export default function BoundBookHero({
     }
   });
 
-  const coverRoughness = activeBinding?.roughness ?? 0.86;
   const activeFoil = FOIL_FINISHES.find((f) => f.id === foilFinishId) || FOIL_FINISHES[0];
-  const foilMetalness = activeFoil.isBlind ? 0.02 : activeFoil.metalness;
+  const isMetallicFoil = activeFoil.id === 'gold' || activeFoil.id === 'silver';
+  const currentPbr = pbrMaps && pbrMaps.layout === activeBinding?.pbrLayout ? pbrMaps : null;
+  const sideColor = activeBinding?.sideColor || activeBinding?.coverBg || '#c8573b';
+  const spineColor = activeBinding?.spineColor || activeBinding?.spine || '#b64c31';
+  const stiffenerColor = activeBinding?.stiffenerColor || spineColor;
+  const ribbonColor = activeBinding?.ribbonColor || activeBinding?.trim || '#e8cfa2';
+  const coverRoughness = activeBinding?.roughness ?? 0.86;
   const spineHalf = baseW / 2;
 
   return (
     <group position={TABLE_LAYOUT.boundBookPos}>
-      {/* Soft baked contact shadow / AO pool under the book (fades as the book lifts open) */}
+      {/* Soft baked contact shadow / AO pool under the book */}
       <ContactBlob
         ref={bookBlobRef}
         size={[baseW * 1.45, baseH * 1.32]}
@@ -169,6 +275,7 @@ export default function BoundBookHero({
         position={[0.004, 0.0006, 0.006]}
         rotation={[0, TABLE_LAYOUT.boundBookRotY - 0.03, 0]}
       />
+
       {/* HERO BOUND HARDCOVER BOOK */}
       <group
         ref={bookGroupRef}
@@ -189,17 +296,23 @@ export default function BoundBookHero({
         <mesh position={[0, 0.0028, 0]} castShadow receiveShadow>
           <boxGeometry args={[baseW, 0.0052, baseH]} />
           <meshStandardMaterial
-            color={activeBinding?.coverBg || '#B4563F'}
+            color={sideColor}
             bumpMap={linenTextures.bumpMap}
-            bumpScale={0.32}
+            bumpScale={0.28}
             roughness={coverRoughness}
           />
         </mesh>
 
-        {/* Cream page block with fine horizontal page striations */}
+        {/* Cream page block with real page-edges-albedo + derived normalMap */}
         <mesh position={[0.003, bookThickness / 2, 0]} castShadow receiveShadow>
           <boxGeometry args={[baseW - 0.011, bookThickness - 0.0085, baseH - 0.012]} />
-          <meshStandardMaterial map={pageEdgeTex} color="#FFFDF8" roughness={0.88} />
+          <meshStandardMaterial
+            map={pageEdgesPbr?.map || fallbackPageEdgeTex}
+            normalMap={pageEdgesPbr?.normalMap || null}
+            normalScale={pageEdgesPbr ? [0.7, 0.7] : [0, 0]}
+            color="#FFFDF8"
+            roughness={0.86}
+          />
         </mesh>
 
         {/* First open interior page revealed as the front cover hinges open */}
@@ -208,7 +321,7 @@ export default function BoundBookHero({
           <meshStandardMaterial color="#F7F2E8" roughness={0.92} />
         </mesh>
 
-        {/* Rounded cloth spine (shallow half-cylinder so the backbone reads as a real case binding) */}
+        {/* Rounded cloth spine */}
         <mesh
           position={[-spineHalf + 0.002, bookThickness / 2 + 0.0004, 0]}
           rotation={[Math.PI / 2, 0, 0]}
@@ -216,19 +329,31 @@ export default function BoundBookHero({
           castShadow
           receiveShadow
         >
-          <cylinderGeometry args={[bookThickness / 2 + 0.0006, bookThickness / 2 + 0.0006, baseH + 0.001, 20, 1, true, Math.PI, Math.PI]} />
+          <cylinderGeometry
+            args={[
+              bookThickness / 2 + 0.0006,
+              bookThickness / 2 + 0.0006,
+              baseH + 0.001,
+              20,
+              1,
+              true,
+              Math.PI,
+              Math.PI,
+            ]}
+          />
           <meshStandardMaterial
-            map={coverTextures.spineMap}
+            map={spineTextures.spineMap}
             bumpMap={linenTextures.bumpMap}
-            bumpScale={0.32}
+            bumpScale={0.28}
             roughness={coverRoughness}
             side={THREE.DoubleSide}
           />
         </mesh>
+
         {/* Inner spine stiffener & recessed woven cotton head/tail bands */}
         <mesh position={[-spineHalf + 0.0055, bookThickness / 2, 0]}>
           <boxGeometry args={[0.004, bookThickness - 0.005, baseH - 0.004]} />
-          <meshStandardMaterial color={activeBinding?.spine || '#8B4130'} roughness={0.9} />
+          <meshStandardMaterial color={stiffenerColor} roughness={0.9} />
         </mesh>
         {[-1, 1].map((dir) => (
           <mesh
@@ -247,30 +372,52 @@ export default function BoundBookHero({
           rotation={[0.04, 0.1, 0]}
           castShadow
         >
-          <meshStandardMaterial color={activeBinding?.trim || '#E8CFA2'} roughness={0.38} metalness={0.08} />
+          <meshStandardMaterial color={ribbonColor} roughness={0.38} metalness={0.08} />
         </mesh>
 
         {/* HINGED FRONT HARDCOVER BOARD (pivots around left spine x = -spineHalf) */}
         <group ref={coverHingeRef} position={[-spineHalf, bookThickness - 0.0026, 0]}>
-          {/* Front linen board with live foil-embossed texture, metalness & subtle metallic sheen */}
-          <mesh position={[spineHalf, 0, 0]} castShadow receiveShadow>
+          {/* Solid front board base recessed by -0.0003 so displaced cover relief never clips below */}
+          <mesh position={[spineHalf, -0.0003, 0]} castShadow receiveShadow>
             <boxGeometry args={[baseW, 0.0052, baseH]} />
             <meshStandardMaterial
-              map={coverTextures.frontMap}
-              metalnessMap={coverTextures.frontMetalMap}
-              roughnessMap={coverTextures.frontRoughMap}
-              emissiveMap={coverTextures.frontMetalMap}
-              emissive={activeFoil.emissiveTint || '#000000'}
-              emissiveIntensity={activeFoil.isBlind ? 0 : 0.24}
-              metalness={foilMetalness}
-              bumpMap={coverTextures.frontBumpMap}
-              bumpScale={activeFoil.isBlind ? 1.15 : 0.65}
+              color={sideColor}
+              bumpMap={linenTextures.bumpMap}
+              bumpScale={0.24}
               roughness={coverRoughness}
-              envMapIntensity={1.3}
             />
           </mesh>
+
+          {/* Subdivided 128x128 top cover mesh driven by stamped PBR maps (displacementBias MUST be 0!) */}
+          <mesh
+            position={[spineHalf, 0.00245, 0]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            castShadow
+            receiveShadow
+          >
+            <planeGeometry args={[baseW, baseH, 128, 128]} />
+            <meshStandardMaterial
+              ref={coverTopMatRef}
+              color={currentPbr ? '#FFFFFF' : sideColor}
+              map={currentPbr?.albedoMap || null}
+              normalMap={currentPbr?.aiNormalMap || null}
+              normalScale={[1.1, 1.1]}
+              displacementMap={currentPbr?.aiDepthMap || null}
+              displacementScale={currentPbr ? 0.0014 : 0}
+              displacementBias={0}
+              metalnessMap={currentPbr?.metalnessMap || null}
+              metalness={isMetallicFoil && currentPbr ? 0.92 : 0.0}
+              roughnessMap={currentPbr?.roughnessMap || null}
+              roughness={currentPbr ? 1.0 : coverRoughness}
+              emissiveMap={isMetallicFoil && currentPbr ? currentPbr.metalnessMap : null}
+              emissive={activeFoil.emissiveTint || '#000000'}
+              emissiveIntensity={isMetallicFoil && currentPbr ? 0.18 : 0}
+              envMapIntensity={1.25}
+            />
+          </mesh>
+
           {/* Cream inner endpaper on underside of front cover */}
-          <mesh position={[spineHalf, -0.0027, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <mesh position={[spineHalf, -0.003, 0]} rotation={[Math.PI / 2, 0, 0]}>
             <planeGeometry args={[baseW - 0.01, baseH - 0.01]} />
             <meshStandardMaterial color="#EFE9DC" roughness={0.92} />
           </mesh>
@@ -307,7 +454,7 @@ export default function BoundBookHero({
               }}
             >
               <meshStandardMaterial
-                color={b.coverBg}
+                color={b.sideColor || b.coverBg}
                 bumpMap={linenTextures.bumpMap}
                 bumpScale={0.32}
                 roughness={0.9}
@@ -321,18 +468,18 @@ export default function BoundBookHero({
         {/* Mini bound cover board samples */}
         <mesh position={[-0.22, 0.006, -0.105]} rotation={[0, -0.28, 0]} castShadow receiveShadow>
           <boxGeometry args={[0.082, 0.009, 0.112]} />
-          <meshStandardMaterial color="#3D5647" bumpMap={linenTextures.bumpMap} bumpScale={0.32} roughness={0.88} />
+          <meshStandardMaterial color="#456DB3" bumpMap={linenTextures.bumpMap} bumpScale={0.32} roughness={0.88} />
         </mesh>
         <mesh position={[-0.165, 0.012, -0.085]} rotation={[0, -0.15, 0]} castShadow receiveShadow>
           <boxGeometry args={[0.082, 0.009, 0.112]} />
-          <meshStandardMaterial color="#DCD3C4" bumpMap={linenTextures.bumpMap} bumpScale={0.32} roughness={0.88} />
+          <meshStandardMaterial color="#E5E0D5" bumpMap={linenTextures.bumpMap} bumpScale={0.32} roughness={0.88} />
         </mesh>
 
         {/* Rolled Linen Cloth Bolts with hollow cardboard cores (behind book) */}
         <group position={[-0.14, 0.02, -0.27]} rotation={[0, 0.2, Math.PI / 2]}>
           <mesh castShadow receiveShadow>
             <cylinderGeometry args={[0.02, 0.02, 0.22, 24]} />
-            <meshStandardMaterial color="#3D5647" bumpMap={linenTextures.bumpMap} bumpScale={0.32} roughness={0.88} />
+            <meshStandardMaterial color="#4A433F" bumpMap={linenTextures.bumpMap} bumpScale={0.32} roughness={0.88} />
           </mesh>
           <mesh position={[0, 0.111, 0]}>
             <cylinderGeometry args={[0.008, 0.008, 0.003, 16]} />
@@ -342,7 +489,7 @@ export default function BoundBookHero({
         <group position={[-0.07, 0.018, -0.22]} rotation={[0, 0.22, Math.PI / 2]}>
           <mesh castShadow receiveShadow>
             <cylinderGeometry args={[0.018, 0.018, 0.21, 24]} />
-            <meshStandardMaterial color="#B4563F" bumpMap={linenTextures.bumpMap} bumpScale={0.32} roughness={0.88} />
+            <meshStandardMaterial color="#C8573B" bumpMap={linenTextures.bumpMap} bumpScale={0.32} roughness={0.88} />
           </mesh>
           <mesh position={[0, 0.106, 0]}>
             <cylinderGeometry args={[0.007, 0.007, 0.003, 16]} />

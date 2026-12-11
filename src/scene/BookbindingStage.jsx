@@ -109,10 +109,14 @@ function CameraRig({ sceneStateRef, dofRef }) {
 
     const op = THREE.MathUtils.clamp(s.bookOpenCurrent || 0, 0, 1);
 
-    // Subtle pointer parallax (damped down to 0 while opening the book or composing spreads)
+    // Subtle pointer parallax (clamped tightly on narrow/tablet viewports in Zones 4 & 6 so edge prints/book never slip behind right nav)
+    const isNarrowViewport = typeof window !== 'undefined' && window.innerWidth < 1200;
+    const nearEdgeZone = Math.abs(u - 0.6) < 0.14 || u > 0.86;
+    const maxParallaxX = isNarrowViewport && nearEdgeZone ? 0.013 : 0.022;
+    const maxParallaxY = isNarrowViewport && nearEdgeZone ? 0.008 : 0.012;
     const parallaxScale = (1 - op) * (1 - cb);
-    posVec.x += s.smoothPointerX * 0.022 * parallaxScale;
-    posVec.y += -s.smoothPointerY * 0.012 * parallaxScale;
+    posVec.x += THREE.MathUtils.clamp(s.smoothPointerX * maxParallaxX, -0.015, 0.022) * parallaxScale;
+    posVec.y += -THREE.MathUtils.clamp(s.smoothPointerY * maxParallaxY, -0.012, 0.012) * parallaxScale;
 
     if (s.typingPulse > 0.01 && op < 0.05 && cb < 0.05) {
       posVec.lerp(targetVec, s.typingPulse * 0.022);
@@ -262,6 +266,7 @@ export default function BookbindingStage({
   spreadPreview,
   activeBinding,
   foilFinishId,
+  coverPhotoUrl,
   canOpenBook,
   onSelectBinding,
   onOpenBook,
@@ -361,6 +366,8 @@ export default function BookbindingStage({
           activeBinding={activeBinding}
           foilFinishId={foilFinishId}
           storyTitle={storyTitle}
+          chapters={chapters}
+          coverPhotoUrl={coverPhotoUrl}
           activeZone={activeZone}
           canOpenBook={canOpenBook}
           onSelectBinding={onSelectBinding}

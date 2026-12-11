@@ -1,0 +1,8 @@
+{
+  "id": "blush-aperture",
+  "size": "1024x1024",
+  "albedo": "blush-aperture-blank-albedo.png",
+  "depth": "blush-aperture-blank-depth-ai.png",
+  "normal": "blush-aperture-blank-normal-ai.png",
+  "createdAt": "2026-12-11T16:55:19Z"
+}

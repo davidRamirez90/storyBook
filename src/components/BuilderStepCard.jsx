@@ -600,16 +600,18 @@ export default function BuilderStepCard({
                 })}
               </div>
 
-              {/* Foil Finish Selector (Gold / Silber / Blindprägung) */}
-              <div className="flex items-center gap-1.5">
+              {/* Foil & Finish Selector (Gold / Silber / Blind / Druck) */}
+              <div className="flex items-center gap-1">
                 {FOIL_FINISHES.map((foil) => {
                   const active = foil.id === foilFinishId;
+                  const shortLabel = foil.id === 'ink' ? 'Druck' : foil.label.replace('prägung', '');
                   return (
                     <button
                       key={foil.id}
                       type="button"
                       onClick={() => setFoilFinishId(foil.id)}
-                      className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-full text-[11px] font-medium border transition-colors ${
+                      title={foil.label}
+                      className={`flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-full text-[10.5px] font-medium border transition-colors ${
                         active
                           ? 'bg-[#23201D] text-[#FAF8F4] border-[#23201D]'
                           : 'bg-white/65 text-[#4E4942] border-black/10 hover:border-[#23201D]'
@@ -619,7 +621,7 @@ export default function BuilderStepCard({
                         className="w-2.5 h-2.5 rounded-full border border-black/15 shrink-0"
                         style={{ background: foil.swatchBg }}
                       />
-                      <span className="truncate">{foil.label.replace('prägung', '')}</span>
+                      <span className="truncate">{shortLabel}</span>
                     </button>
                   );
                 })}
