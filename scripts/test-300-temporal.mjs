@@ -124,7 +124,7 @@ function generate300SyntheticPhotos() {
   return photos;
 }
 
-// Mirror App.jsx's Viterbi smoothing & temporal-adherence-aware compiler
+// Mirror photoBook.js's Viterbi smoothing & temporal-adherence-aware compiler
 function applyViterbi(candidates, adherence) {
   const N = candidates.length;
   const K = CHAPTERS.length;

@@ -146,7 +146,7 @@ const classifiedPhotos = rawPhotos.map((p) => {
   };
 });
 
-// 3. Mirror App.jsx's aspect-safe compilePhotoBook with constraints
+// 3. Mirror photoBook.js's aspect-safe compilePhotoBook with constraints
 function compileTestBook(photos, config, layer2Questions, chapterWeights, chapterSpreadDeltas, constraints = null) {
   const suppressedIds = constraints?.suppressedIds || new Set();
   const disallowNarrowStripIds = constraints?.disallowNarrowStripIds || new Set();
