@@ -14,16 +14,24 @@ function seeded(i) {
   return x - Math.floor(x);
 }
 
+function smootherstep(t) {
+  const c = THREE.MathUtils.clamp(t, 0, 1);
+  return c * c * c * (c * (c * 6 - 15) + 10);
+}
+
 /**
  * Single-draw-call InstancedMesh for all printed photographs on the table.
- * - Zone 3 (Upload): Top 4 fanned prints ALWAYS reflect the newest uploaded photos (real variation!).
- * - Zone 4 (Curation): Rolling window blends waves of photos across 200+ uploads with smooth fade-in/out.
+ * - Zone 3 (Upload): While `isUploading` is true, picks a random uploaded photo every ~700ms
+ *   and glides it slowly & organically (~950ms) onto the top of the grounded stack.
+ *   Stops immediately when `isUploading` ends (zero backlog!).
+ * - Zone 4 (Curation): Rolling window blends waves of photos across 200+ uploads with smooth fade.
  * - Zone 4 (Post-curation): Evenly strided representative sample across the entire album.
  */
 export default function PhotoTriageInstanced({
   sceneStateRef,
   activeZone,
   photos,
+  isUploading,
   culledIdSet,
   isClassifying,
   classifyProgress,
@@ -31,19 +39,62 @@ export default function PhotoTriageInstanced({
   const meshRef = useRef(null);
   const atlas = useMemo(() => new PhotoAtlasManager(), []);
 
-  // Compute which 20 photos occupy the 20 physical print slots right now
-  const triageBatch = isClassifying ? Math.floor((classifyProgress?.done || 0) / 6) : 0;
+  // Per-instance stable state for calm, organic dealing in Zone 3
+  const stackOrderRef = useRef(Array.from({ length: INSTANCE_COUNT }, (_, i) => i));
+  const dealProgressRef = useRef(new Float32Array(INSTANCE_COUNT).fill(1));
+  const dealFromOffsetRef = useRef(
+    Array.from({ length: INSTANCE_COUNT }, () => ({ x: 0.28, y: 0.055, z: -0.05, rot: 0.24 }))
+  );
+  const slotPhotoRef = useRef(new Array(INSTANCE_COUNT).fill(null));
+  const recentIdsRef = useRef([]);
+  const nextDealCursorRef = useRef(0);
+  const lastDealTimeRef = useRef(-1000);
+  const prevPhotoLenRef = useRef(0);
+  const pendingInstantBurstRef = useRef(0);
 
-  const displayedPhotos = useMemo(() => {
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
+  const isUploadingRef = useRef(isUploading);
+  isUploadingRef.current = isUploading;
+
+  // Triage mode state (Zone 4)
+  const triageBatch = isClassifying ? Math.floor((classifyProgress?.done || 0) / 6) : 0;
+  const isTriageMode = isClassifying || activeZone >= 3;
+
+  // Handle clear/reset and instant sample loading ("Beispiele") cleanly
+  useEffect(() => {
+    const n = photos.length;
+    if (n === 0) {
+      prevPhotoLenRef.current = 0;
+      pendingInstantBurstRef.current = 0;
+      recentIdsRef.current = [];
+      slotPhotoRef.current.fill(null);
+      dealProgressRef.current.fill(1);
+      atlas.syncPhotos([]);
+      return;
+    }
+
+    // If user clicked "Beispiele" (instant load without isUploading), populate stack + glide in 3 top prints
+    if (prevPhotoLenRef.current === 0 && !isUploading) {
+      const initCount = Math.min(INSTANCE_COUNT, n);
+      for (let i = 0; i < initCount; i++) {
+        const p = photos[i];
+        slotPhotoRef.current[i] = p;
+        const key = `${p.id}:${p.dataUrl?.slice(0, 32) || ''}`;
+        atlas.setSlotPhoto(i, key, p.dataUrl);
+      }
+      pendingInstantBurstRef.current = Math.min(3, n);
+      lastDealTimeRef.current = -1000;
+    }
+    prevPhotoLenRef.current = n;
+  }, [photos, isUploading, atlas]);
+
+  // Sync Zone 4 (Triage) rolling window when in triage mode
+  const triageDisplayedPhotos = useMemo(() => {
+    if (!isTriageMode) return null;
     const n = photos.length;
     if (n === 0) return [];
 
-    // 1. Upload / Stack view (Zones 1-3): newest uploaded photos sit on TOP of the stack (slots 0..3)
-    if (!isClassifying && activeZone <= 2) {
-      return photos.slice(-INSTANCE_COUNT).reverse();
-    }
-
-    // 2. Live Curation (Zone 4): rolling window sweeps through ALL 200+ photos in waves of 5
     if (isClassifying) {
       if (n <= INSTANCE_COUNT) return photos;
       const out = [];
@@ -54,7 +105,6 @@ export default function PhotoTriageInstanced({
       return out;
     }
 
-    // 3. Post-curation Triage Grid: evenly strided sample across the entire album
     if (n <= INSTANCE_COUNT) return photos;
     const out = [];
     for (let k = 0; k < INSTANCE_COUNT; k++) {
@@ -62,23 +112,25 @@ export default function PhotoTriageInstanced({
       out.push(photos[idx]);
     }
     return out;
-  }, [photos, activeZone, isClassifying, triageBatch]);
+  }, [isTriageMode, photos, isClassifying, triageBatch]);
 
-  // Track per-slot photo ID changes to animate smooth card-swap fade & drop-in
-  const prevSlotIdsRef = useRef(new Array(INSTANCE_COUNT).fill(null));
-  const slotBlendRef = useRef(new Float32Array(INSTANCE_COUNT).fill(1));
+  const triageBlendRef = useRef(new Float32Array(INSTANCE_COUNT).fill(1));
 
   useEffect(() => {
-    atlas.syncPhotos(displayedPhotos);
-    for (let s = 0; s < INSTANCE_COUNT; s++) {
-      const nextId = displayedPhotos[s]?.id ?? null;
-      if (prevSlotIdsRef.current[s] !== nextId) {
-        prevSlotIdsRef.current[s] = nextId;
-        // Start newly swapped print softly faded & elevated so it glides into place
-        slotBlendRef.current[s] = 0.05;
+    if (!isTriageMode || !triageDisplayedPhotos) return;
+    for (let i = 0; i < INSTANCE_COUNT; i++) {
+      const photo = triageDisplayedPhotos[i % Math.max(1, triageDisplayedPhotos.length)] || null;
+      const prevId = slotPhotoRef.current[i]?.id ?? null;
+      const nextId = photo?.id ?? null;
+      if (prevId !== nextId) {
+        slotPhotoRef.current[i] = photo;
+        const key = photo ? `${photo.id}:${photo.dataUrl?.slice(0, 32) || ''}` : null;
+        atlas.setSlotPhoto(i, key, photo?.dataUrl, () => {
+          triageBlendRef.current[i] = 0.08;
+        });
       }
     }
-  }, [atlas, displayedPhotos]);
+  }, [isTriageMode, triageDisplayedPhotos, atlas]);
 
   // Precompute deterministic stack poses & non-overlapping 5x4 triage grid poses
   const poses = useMemo(() => {
@@ -94,10 +146,10 @@ export default function PhotoTriageInstanced({
       const isTopFan = i >= INSTANCE_COUNT - 4;
       const fanIdx = i - (INSTANCE_COUNT - 4);
       const fanOffsets = [
-        [-0.048, 0.0, 0.042, 0.18],
-        [0.052, 0.0, -0.02, -0.2],
-        [-0.042, 0.0, -0.036, -0.13],
-        [0.02, 0.0, 0.032, 0.08],
+        [-0.046, 0.0, 0.04, 0.17],
+        [0.05, 0.0, -0.02, -0.19],
+        [-0.04, 0.0, -0.034, -0.12],
+        [0.018, 0.0, 0.03, 0.08],
       ];
       const jitterX = (seeded(i * 3 + 1) - 0.5) * 0.016;
       const jitterZ = (seeded(i * 3 + 2) - 0.5) * 0.016;
@@ -105,7 +157,7 @@ export default function PhotoTriageInstanced({
 
       const stackPos = new THREE.Vector3(
         stackCenter.x + (isTopFan ? fanOffsets[fanIdx][0] : jitterX),
-        stackCenter.y + i * 0.0017 + (isTopFan ? 0.0025 : 0),
+        stackCenter.y + i * 0.0017 + (isTopFan ? 0.0022 : 0),
         stackCenter.z + (isTopFan ? fanOffsets[fanIdx][2] : jitterZ)
       );
       const stackRotY = isTopFan ? fanOffsets[fanIdx][3] : jitterRot;
@@ -129,11 +181,10 @@ export default function PhotoTriageInstanced({
   const geometry = useMemo(() => {
     const geo = new THREE.BoxGeometry(PRINT_W, PRINT_THICK, PRINT_H);
     const uvRects = new Float32Array(INSTANCE_COUNT * 4);
-    const triageAttr = new Float32Array(INSTANCE_COUNT * 3); // x: desat/dim, y: highlight, z: swapAlpha
+    const triageAttr = new Float32Array(INSTANCE_COUNT * 3);
 
     for (let i = 0; i < INSTANCE_COUNT; i++) {
-      const slotIdx = INSTANCE_COUNT - 1 - i;
-      const [u0, v0, us, vs] = PhotoAtlasManager.getSlotUvRect(slotIdx);
+      const [u0, v0, us, vs] = PhotoAtlasManager.getSlotUvRect(i);
       uvRects[i * 4 + 0] = u0;
       uvRects[i * 4 + 1] = v0;
       uvRects[i * 4 + 2] = us;
@@ -203,7 +254,7 @@ export default function PhotoTriageInstanced({
           #endif`
         );
     };
-    mat.customProgramCacheKey = () => 'folio-photo-triage-atlas-v3';
+    mat.customProgramCacheKey = () => 'folio-photo-triage-atlas-v5';
     return mat;
   }, [atlas]);
 
@@ -221,8 +272,63 @@ export default function PhotoTriageInstanced({
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
-    // Process up to 8 atlas blits/frame so rolling 200+ batches stay snappy
-    atlas.tick(8);
+    const nowMs = state.clock.elapsedTime * 1000;
+
+    atlas.tick(4);
+
+    // Pick a random uploaded photo and glide it in slowly ONLY while upload is active
+    // (or during the brief 3-card intro when clicking "Beispiele") — stops immediately when upload finishes!
+    const livePhotos = photosRef.current;
+    const shouldDeal = !isTriageMode && livePhotos.length > 0 && (isUploadingRef.current || pendingInstantBurstRef.current > 0);
+    const dealCadenceMs = isUploadingRef.current ? 720 : 480;
+
+    if (shouldDeal && nowMs - lastDealTimeRef.current >= dealCadenceMs) {
+      lastDealTimeRef.current = nowMs;
+      if (!isUploadingRef.current && pendingInstantBurstRef.current > 0) {
+        pendingInstantBurstRef.current -= 1;
+      }
+
+      // Choose a random uploaded photo (preferring one not shown in the last few cards)
+      let picked = livePhotos[Math.floor(Math.random() * livePhotos.length)];
+      if (livePhotos.length > 4) {
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const candidate = livePhotos[Math.floor(Math.random() * livePhotos.length)];
+          if (!recentIdsRef.current.includes(candidate.id)) {
+            picked = candidate;
+            break;
+          }
+        }
+      }
+
+      if (picked) {
+        recentIdsRef.current.push(picked.id);
+        if (recentIdsRef.current.length > 6) recentIdsRef.current.shift();
+
+        const targetInstance = nextDealCursorRef.current % INSTANCE_COUNT;
+        nextDealCursorRef.current += 1;
+
+        const key = `${picked.id}:${picked.dataUrl?.slice(0, 32) || ''}`;
+        slotPhotoRef.current[targetInstance] = picked;
+
+        atlas.setSlotPhoto(targetInstance, key, picked.dataUrl, () => {
+          const order = stackOrderRef.current;
+          const oldRank = order[targetInstance];
+          for (let j = 0; j < INSTANCE_COUNT; j++) {
+            if (order[j] > oldRank) order[j] -= 1;
+          }
+          order[targetInstance] = INSTANCE_COUNT - 1;
+
+          const v = seeded(nextDealCursorRef.current * 17);
+          dealFromOffsetRef.current[targetInstance] = {
+            x: 0.28 + v * 0.09,
+            y: 0.055 + v * 0.018,
+            z: (v - 0.5) * 0.14,
+            rot: (v - 0.5) * 0.36,
+          };
+          dealProgressRef.current[targetInstance] = 0;
+        });
+      }
+    }
 
     const mesh = meshRef.current;
     if (!mesh) return;
@@ -238,35 +344,35 @@ export default function PhotoTriageInstanced({
     const smoothS = s * s * (3 - 2 * s);
 
     const triageAttr = geometry.getAttribute('aTriage');
-    const photoCount = displayedPhotos.length;
+    const photoCount = livePhotos.length;
     const visibleSlots = photoCount === 0 ? 6 : Math.min(INSTANCE_COUNT, Math.max(6, photoCount));
     const t = state.clock.elapsedTime;
-    const uploadPulse = sceneStateRef.current.uploadPulse || 0;
-    if (uploadPulse > 0.001) {
-      sceneStateRef.current.uploadPulse = THREE.MathUtils.damp(uploadPulse, 0, 4.2, dt);
-    }
+    const order = stackOrderRef.current;
 
     for (let i = 0; i < INSTANCE_COUNT; i++) {
-      const slotIdx = INSTANCE_COUNT - 1 - i;
-      const photo = photoCount > 0 ? displayedPhotos[slotIdx % photoCount] : null;
+      const rank = order[i];
+      const photo = slotPhotoRef.current[i];
       const isCulled = photo ? culledIdSet.has(photo.id) : false;
 
-      // Smoothly blend in newly swapped photos (both on upload & rolling triage waves!)
-      slotBlendRef.current[slotIdx] = THREE.MathUtils.damp(slotBlendRef.current[slotIdx], 1.0, 5.0, dt);
-      const swapAlpha = slotBlendRef.current[slotIdx];
-      const swapDropLift = (1 - swapAlpha) * 0.026;
+      // Slow, unhurried organic glide-in (~950ms) so the user can appreciate each photo landing
+      if (dealProgressRef.current[i] < 1) {
+        dealProgressRef.current[i] = Math.min(1, dealProgressRef.current[i] + dt * 1.05);
+      }
+      const dealT = smootherstep(dealProgressRef.current[i]);
+      const dealAlpha = THREE.MathUtils.clamp(dealProgressRef.current[i] * 2.6, 0, 1);
+
+      triageBlendRef.current[i] = THREE.MathUtils.damp(triageBlendRef.current[i], 1.0, 4.8, dt);
+      const cardAlpha = isTriageMode ? triageBlendRef.current[i] : dealAlpha;
 
       let targetDim = 0;
       let targetElevate = 0;
       if (smoothS > 0.1 && photo) {
         if (isClassifying) {
-          const hasAnswers = Boolean(photo.answers);
-          if (hasAnswers) {
+          if (photo.answers) {
             targetDim = isCulled ? 1.0 : 0.0;
             targetElevate = isCulled ? 0.0 : 1.0;
           } else {
-            // Subtle breathing pulse while actively being inspected
-            targetElevate = 0.25 + 0.14 * Math.sin(t * 4.5 + i * 0.6);
+            targetElevate = 0.22 + 0.12 * Math.sin(t * 4.2 + i * 0.6);
           }
         } else {
           targetDim = isCulled ? 1.0 : 0.0;
@@ -282,11 +388,10 @@ export default function PhotoTriageInstanced({
       );
 
       const dimVal = culledWeightsRef.current[i];
-      triageAttr.setXYZ(i, dimVal, targetElevate * smoothS, swapAlpha);
+      triageAttr.setXYZ(i, dimVal, targetElevate * smoothS, cardAlpha);
 
-      const pose = poses[i];
-      const active = slotIdx < visibleSlots;
-      if (!active) {
+      const isActive = rank >= INSTANCE_COUNT - visibleSlots;
+      if (!isActive) {
         dummy.position.set(0, -10, 0);
         dummy.scale.set(0.0001, 0.0001, 0.0001);
         dummy.updateMatrix();
@@ -294,18 +399,30 @@ export default function PhotoTriageInstanced({
         continue;
       }
 
+      const stackPose = poses[rank];
+      const gridPose = poses[i];
+
       const arcLift = Math.sin(smoothS * Math.PI) * (0.028 + (i % 4) * 0.008);
       const heroLift = targetElevate * smoothS * 0.018 - dimVal * 0.0025;
-      const isTopChunk = slotIdx < 4;
-      const dropBounce = isTopChunk && smoothS < 0.2 ? uploadPulse * (0.016 + slotIdx * 0.005) : 0;
+      const triageSwapLift = isTriageMode ? (1 - triageBlendRef.current[i]) * 0.02 : 0;
 
-      dummy.position.lerpVectors(pose.stackPos, pose.gridPos, smoothS);
-      dummy.position.y += arcLift + heroLift + dropBounce + swapDropLift;
-      dummy.rotation.set(
-        0,
-        THREE.MathUtils.lerp(pose.stackRotY, pose.gridRotY, smoothS),
-        0
-      );
+      dummy.position.lerpVectors(stackPose.stackPos, gridPose.gridPos, smoothS);
+      dummy.position.y += arcLift + heroLift + triageSwapLift;
+
+      let rotY = THREE.MathUtils.lerp(stackPose.stackRotY, gridPose.gridRotY, smoothS);
+      let rotZ = 0;
+
+      if (dealT < 1 && smoothS < 0.25) {
+        const rem = 1 - dealT;
+        const from = dealFromOffsetRef.current[i];
+        dummy.position.x += from.x * rem;
+        dummy.position.y += from.y * rem + Math.sin(dealT * Math.PI) * 0.015;
+        dummy.position.z += from.z * rem;
+        rotY += from.rot * rem;
+        rotZ = -0.11 * rem;
+      }
+
+      dummy.rotation.set(0, rotY, rotZ);
       const scaleMul = THREE.MathUtils.lerp(1.0, isCulled ? 0.94 : 1.03, smoothS);
       dummy.scale.set(scaleMul, 1, scaleMul);
       dummy.updateMatrix();

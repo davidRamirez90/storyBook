@@ -240,6 +240,7 @@ export default function BookbindingStage({
   chapters,
   chapterWeights,
   photos,
+  isUploading,
   culledIdSet,
   isClassifying,
   classifyProgress,
@@ -333,6 +334,7 @@ export default function BookbindingStage({
           sceneStateRef={sceneStateRef}
           activeZone={activeZone}
           photos={photos}
+          isUploading={isUploading}
           culledIdSet={culledIdSet}
           isClassifying={isClassifying}
           classifyProgress={classifyProgress}

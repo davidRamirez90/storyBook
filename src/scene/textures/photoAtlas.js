@@ -144,7 +144,27 @@ export class PhotoAtlasManager {
     }
   }
 
-  blitDataUrl(slotIdx, dataUrl, expectedKey) {
+  /**
+   * Targets a single atlas slot without disturbing any other slots, and invokes
+   * `onReady` once the image has been decoded and drawn into the atlas canvas.
+   */
+  setSlotPhoto(slotIdx, key, dataUrl, onReady) {
+    if (this.disposed || slotIdx < 0 || slotIdx >= ATLAS_MAX_SLOTS) return;
+    if (this.slotPhotoIds[slotIdx] === key) {
+      onReady?.();
+      return;
+    }
+    this.slotPhotoIds[slotIdx] = key;
+    if (!dataUrl) {
+      this.paintPlaceholderCell(slotIdx);
+      this.dirty = true;
+      onReady?.();
+      return;
+    }
+    this.blitDataUrl(slotIdx, dataUrl, key, onReady);
+  }
+
+  blitDataUrl(slotIdx, dataUrl, expectedKey, onReady) {
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => {
@@ -182,6 +202,7 @@ export class PhotoAtlasManager {
       ctx.strokeRect(x + 1, y + 1, CELL_SIZE - 2, CELL_SIZE - 2);
 
       this.dirty = true;
+      onReady?.();
     };
     img.src = dataUrl;
   }

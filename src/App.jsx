@@ -2741,13 +2741,14 @@ export default function App() {
     const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
     if (files.length === 0) return;
 
-    // Move camera to Zone 3 (Photo Stack) immediately so user sees photos stacking live
+    // Move camera to Zone 3 (Photo Stack) immediately so user sees photos gliding onto the stack
     if (targetTRef.current < STAGE_T[2]) {
       const nextUnlock = Math.max(unlockedStageRef.current, 2);
       unlockedStageRef.current = nextUnlock;
       setUnlockedStage(nextUnlock);
       targetTRef.current = STAGE_T[2];
       sceneStateRef.current.targetU = STAGE_T[2];
+      sceneStateRef.current.glideTrigger = (sceneStateRef.current.glideTrigger || 0) + 1;
     }
 
     setUploadProgress({ active: true, done: 0, total: files.length });
@@ -2755,26 +2756,87 @@ export default function App() {
     showToast(`Lade ${files.length} Foto${files.length > 1 ? 's' : ''} auf den Tisch…`);
 
     let addedCount = 0;
+    let processedCount = 0;
+    let pendingBatch = [];
+    let lastFlushTime = performance.now();
+
+    const flushPending = (force = false) => {
+      const now = performance.now();
+      if (!force && pendingBatch.length < 4 && now - lastFlushTime < 220) return;
+      if (pendingBatch.length > 0) {
+        const toAdd = pendingBatch;
+        pendingBatch = [];
+        setPhotos((prev) => [...prev, ...toAdd]);
+      }
+      setUploadProgress({ active: true, done: processedCount, total: files.length });
+      lastFlushTime = now;
+    };
+
+    const canUseWorker =
+      typeof Worker !== 'undefined' &&
+      typeof OffscreenCanvas !== 'undefined' &&
+      typeof createImageBitmap !== 'undefined';
+
     try {
-      const batchSize = 6;
-      for (let i = 0; i < files.length; i += batchSize) {
-        const chunk = files.slice(i, i + batchSize);
-        const res = await Promise.all(
-          chunk.map((f) => resizeImageFile(f, 768, 0.8).catch(() => null))
+      if (canUseWorker) {
+        // Run off-thread Web Worker pool (2 workers) so the 3D WebGL thread stays locked at 60fps!
+        const poolSize = Math.min(2, files.length);
+        const workers = Array.from(
+          { length: poolSize },
+          () => new Worker(new URL('./workers/imageResizeWorker.js', import.meta.url), { type: 'module' })
         );
-        const valid = res.filter(Boolean);
-        if (valid.length > 0) {
-          addedCount += valid.length;
-          setPhotos((prev) => [...prev, ...valid]);
-          sceneStateRef.current.uploadPulse = 1;
+
+        let nextIdx = 0;
+        const runWorker = (worker) =>
+          new Promise((resolve) => {
+            const dispatchNext = () => {
+              if (nextIdx >= files.length) {
+                resolve();
+                return;
+              }
+              const idx = nextIdx++;
+              worker.postMessage({ id: idx, file: files[idx], maxEdge: 768, quality: 0.8 });
+            };
+
+            worker.onmessage = (ev) => {
+              const { ok, photo } = ev.data || {};
+              processedCount += 1;
+              if (ok && photo) {
+                addedCount += 1;
+                pendingBatch.push(photo);
+              }
+              flushPending(false);
+              dispatchNext();
+            };
+
+            worker.onerror = () => {
+              processedCount += 1;
+              flushPending(false);
+              dispatchNext();
+            };
+
+            dispatchNext();
+          });
+
+        try {
+          await Promise.all(workers.map(runWorker));
+        } finally {
+          workers.forEach((w) => w.terminate());
         }
-        setUploadProgress({
-          active: true,
-          done: Math.min(files.length, i + chunk.length),
-          total: files.length,
-        });
-        // Yield to browser paint & 3D render loop so large 250+ uploads stay responsive
-        await new Promise((r) => setTimeout(r, 0));
+        flushPending(true);
+      } else {
+        // Graceful fallback for older browsers: 1 file at a time with generous frame yield
+        for (let i = 0; i < files.length; i++) {
+          const photo = await resizeImageFile(files[i], 768, 0.8).catch(() => null);
+          processedCount += 1;
+          if (photo) {
+            addedCount += 1;
+            pendingBatch.push(photo);
+          }
+          flushPending(false);
+          await new Promise((r) => setTimeout(r, 16));
+        }
+        flushPending(true);
       }
 
       if (addedCount > 0) {
@@ -2795,7 +2857,6 @@ export default function App() {
     const samplePreset = activePresetId === 'everyday' ? 'everyday' : 'wedding';
     const samples = generateSamplePhotos(samplePreset);
     setPhotos(samples);
-    sceneStateRef.current.uploadPulse = 1;
     const nextUnlock = Math.max(unlockedStageRef.current, 3);
     unlockedStageRef.current = nextUnlock;
     setUnlockedStage(nextUnlock);
@@ -4165,6 +4226,7 @@ export default function App() {
         chapters={storyChaptersList}
         chapterWeights={chapterWeights}
         photos={photos}
+        isUploading={uploadProgress.active}
         culledIdSet={culledIdSet}
         isClassifying={isClassifying}
         classifyProgress={classifyProgress}

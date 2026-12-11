@@ -18,7 +18,10 @@ const SLOT_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 export function computeVisualFingerprintFromCanvas(sourceCanvas) {
   try {
     const size = 12;
-    const fpCanvas = document.createElement('canvas');
+    const fpCanvas =
+      typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(size, size)
+        : document.createElement('canvas');
     fpCanvas.width = size;
     fpCanvas.height = size;
     const ctx = fpCanvas.getContext('2d');
