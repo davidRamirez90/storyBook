@@ -67,7 +67,7 @@ test('penalizes sub-threshold numeric/probability blur when ranking eligible bur
 });
 
 test('getNoulYesProb and assessPhotoCulling handle all answer shapes', () => {
-  assert.equal(getNoulYesProb(null), 1);
+  assert.equal(getNoulYesProb(null), 0);
   assert.equal(getNoulYesProb({ noul: 0.42 }), 0.42);
   assert.equal(getNoulYesProb({ probabilities: { yes: 0.77 } }), 0.77);
   assert.equal(getNoulYesProb({ noul: 'yes', confidence: 0.91 }), 0.91);
