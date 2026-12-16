@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test scripts/test-burst-eligibility.mjs scripts/test-edition-plan.mjs scripts/test-book-edits.mjs"
+    "test": "node --test scripts/test-burst-eligibility.mjs scripts/test-edition-plan.mjs scripts/test-book-edits.mjs scripts/test-synthetic-fixtures.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
