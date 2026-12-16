@@ -5,8 +5,33 @@ import {
 
 import { assessPhotoCulling, getNoulYesProb } from './photoCulling.js';
 
-export const MAX_SPREADS = 20;
-export const PHOTOS_PER_SPREAD = 8;
+export const MAX_SPREADS = 120;
+
+export class BookConstraintConflictError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'BookConstraintConflictError';
+    this.code = code;
+  }
+}
+
+const pageTemplates = [null, 'fullPage', 'twoUp', 'threeUp', 'fourUp'];
+
+export function spreadLayouts(templates, format = 'portrait') {
+  const sizes = pageTemplates.flatMap((name, n) =>
+    templates[name] && !(format === 'tall' && n === 4) ? [n] : []);
+  const layouts = [];
+  for (const left of sizes) {
+    for (const right of [0, ...sizes]) {
+      if (right <= left) layouts.push({ left, right, count: left + right });
+    }
+  }
+  if (templates.twoPageSpread) layouts.push({ panorama: true, count: 1 });
+  if (!layouts.length)
+    throw new BookConstraintConflictError('LAYOUT_CONFLICT', 'Enable at least one spread layout.');
+  layouts.sort((a, b) => a.count - b.count || (b.right ?? 0) - (a.right ?? 0));
+  return { layouts, min: layouts[0].count, max: layouts.at(-1).count };
+}
 
 const LAYER_1_QUESTIONS = {
   shot_scale: {
@@ -855,6 +880,34 @@ function applyMonotonicTemporalSmoothing(candidates, narrativeChapters, adherenc
   }));
 }
 
+// Some template sets skip counts (e.g. fullPage + fourUp cannot place
+// exactly three frames). Reserve a reachable total for the remaining spreads.
+function reserveLayouts({ layouts, min, max }, budget, pins, available, fullPage) {
+  const reachable = [new Set([0])];
+  for (let i = 1; i <= budget; i++) {
+    const totals = new Set();
+    for (const count of reachable[i - 1]) {
+      for (const layout of layouts) {
+        const total = count + layout.count;
+        if (total <= available - (budget - i) * min && total + (budget - i) * max >= pins)
+          totals.add(total);
+      }
+    }
+    reachable.push(totals);
+  }
+  let total = Math.min(...reachable[budget]);
+  if (!Number.isFinite(total))
+    throw new BookConstraintConflictError('LAYOUT_CONFLICT', 'Cannot fill the enabled layouts in this chapter.');
+  const result = [];
+  for (let slots = budget; slots && (pins > 0 || !fullPage); slots--) {
+    const layout = layouts.find(l => l.count * slots >= total && reachable[slots - 1].has(total - l.count));
+    result.push(layout);
+    total -= layout.count;
+    pins -= layout.count;
+  }
+  return result;
+}
+
 export function compilePhotoBook(
   photos,
   config,
@@ -1012,7 +1065,9 @@ export function compilePhotoBook(
   }
 
   // 3. Mandatory Chapter Spread Budgeting (Proportional + User Emphasis Weights + Direct +/- Offsets)
-  const targetSpreads = Math.max(1, Math.min(MAX_SPREADS, Math.round(config.targetSpreads || MAX_SPREADS)));
+  const targetSpreads = Math.max(1, Math.min(MAX_SPREADS, Math.round(config.targetSpreads || 20)));
+  const capacity = spreadLayouts(config.templates, bookFormat);
+  const { min, max } = capacity;
   const chapterMeta = activeChapters.map((ch) => {
     const chPhotos = byChapter[ch];
     const milestoneCount = chPhotos.filter(
@@ -1023,7 +1078,7 @@ export function compilePhotoBook(
     const emphasisMult = emphasisLevel === 1 ? 0.55 : emphasisLevel === 3 ? 1.75 : 1.0;
     const rawWeight = (Math.sqrt(chPhotos.length) + milestoneCount * 0.65 + (hasFavorite ? 1.2 : 0)) * emphasisMult;
     const weight = ch === 'other' && activeChapters.length > 1 ? rawWeight * 0.45 : rawWeight;
-    const maxSpreads = Math.max(1, chPhotos.length);
+    const maxSpreads = Math.floor(chPhotos.length / min);
     return { ch, weight, maxSpreads, totalPhotos: chPhotos.length };
   });
 
@@ -1032,11 +1087,13 @@ export function compilePhotoBook(
   let remaining = targetSpreads;
   for (const { ch } of chapterMeta) {
     const count = byChapter[ch].filter(p => pinnedIds.has(p.id)).length;
-    chapterBudgets[ch] = Math.ceil(count / PHOTOS_PER_SPREAD);
+    chapterBudgets[ch] = Math.ceil(count / max);
     remaining -= chapterBudgets[ch];
   }
-  for (const { ch } of [...chapterMeta].sort((a, b) => b.weight - a.weight)) {
-    if (remaining > 0 && !chapterBudgets[ch]) {
+  if (remaining < 0)
+    throw new BookConstraintConflictError('EXCESS_PINS', 'Pinned photos need more spreads with these layouts.');
+  for (const { ch, maxSpreads } of [...chapterMeta].sort((a, b) => b.weight - a.weight)) {
+    if (remaining > 0 && maxSpreads && !chapterBudgets[ch]) {
       chapterBudgets[ch] = 1;
       remaining--;
     }
@@ -1075,6 +1132,9 @@ export function compilePhotoBook(
       }
     }
   }
+
+  if (remaining > 0 && config.pinnedIds)
+    throw new BookConstraintConflictError('LAYOUT_CONFLICT', 'Too few chapter photos for the enabled layouts.');
 
   // Apply direct user expand / contract (+/-) chapter adjustments cleanly within photo availability
   activeChapters.forEach((ch) => {
@@ -1164,7 +1224,7 @@ export function compilePhotoBook(
       (!config.enforceRhythm || lastPageTemplate !== 'fourUp') &&
       pool.length >= (reserveOneForRight ? 5 : 4);
     const allow3Up =
-      config.templates.threeUp !== false &&
+      config.templates.threeUp &&
       (!config.enforceRhythm || lastPageTemplate !== 'threeUp') &&
       pool.length >= (reserveOneForRight ? 4 : 3);
     const allow2Up = config.templates.twoUp && pool.length >= (reserveOneForRight ? 3 : 2);
@@ -1338,7 +1398,7 @@ export function compilePhotoBook(
       }
     }
 
-    if (allowFull || pool.length > 0) {
+    if (allowFull) {
       let chosen = pool[0];
       if (config.enforceRhythm && lastPageEnergy === 'high_energy') {
         const calm = pool.find((p) => p.meta.energy === 'quiet_still' || p.meta.energy === 'posed_formal');
@@ -1382,32 +1442,40 @@ export function compilePhotoBook(
 
     // In 'strict' mode, pre-select the chapter's top-scoring photos needed for its budget,
     // then sort them strictly chronologically so every single spread flows 100% forward in time!
-    if (temporalAdherence === 'strict' && byChapter[ch].length > budget * 3) {
+    if (!pinnedIds.size && config.templates.fullPage && temporalAdherence === 'strict' && byChapter[ch].length > budget * 3) {
       const cap = Math.max(budget * 3, budget + 4);
       byChapter[ch] = byChapter[ch]
         .slice(0, cap)
         .sort((a, b) => a.meta.chronoRank - b.meta.chronoRank);
     }
 
-    // Distribute keeps within the budget. Each side can hold up to four frames.
+    // Fill enabled layouts with keeps first, using other frames for spare slots.
+    // Without fullPage the regular single-frame fallback is unavailable.
     const pins = byChapter[ch].filter(p => pinnedIds.has(p.id));
-    const pinnedPage = frames => ({
-      template: [null, 'fullPage', 'twoUp', 'threeUp', 'fourUp'][frames.length],
+    const fillers = byChapter[ch].filter(p => !pinnedIds.has(p.id));
+    const makePage = frames => ({
+      template: pageTemplates[frames.length],
       chapter: ch,
-      photos: frames.map(p => takePhoto(p, ch)),
+      photos: frames,
       chronoRank: frames[0].meta.chronoRank,
       energy: frames[0].meta.energy,
-      placementReason: 'Pinned',
+      placementReason: 'Reserved layout',
     });
-    while (pins.length && builtForChapter < budget) {
-      const slots = budget - builtForChapter;
-      const frames = pins.splice(0, Math.max(2, Math.ceil(pins.length / slots)));
-      const cut = Math.ceil(frames.length / 2);
-      const left = pinnedPage(frames.slice(0, cut));
-      const right = frames.length > 1
-        ? pinnedPage(frames.slice(cut))
-        : buildSinglePage(ch, left.template, left.energy, false, left.chronoRank, slots - 1);
-      chapterSpreads.push({ type: 'split', chapter: ch, left, right, chronoRank: left.chronoRank });
+    const reserved = pins.length || !config.templates.fullPage
+      ? reserveLayouts(capacity, budget, pins.length, byChapter[ch].length, config.templates.fullPage)
+      : [];
+    for (const layout of reserved) {
+      const frames = pins.splice(0, layout.count);
+      frames.push(...fillers.splice(0, layout.count - frames.length));
+      frames.forEach(p => takePhoto(p, ch));
+      const chronoRank = frames[0].meta.chronoRank;
+      if (layout.panorama) {
+        chapterSpreads.push({ type: 'twoPageSpread', chapter: ch, photos: frames, chronoRank });
+      } else {
+        const left = makePage(frames.slice(0, layout.left));
+        const right = layout.right ? makePage(frames.slice(layout.left)) : null;
+        chapterSpreads.push({ type: 'split', chapter: ch, left, right, chronoRank });
+      }
       builtForChapter++;
       chapterSpreadCount[ch]++;
     }

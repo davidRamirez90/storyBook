@@ -84,7 +84,7 @@ export async function compose(collection, brief, key, report) {
     ...brief,
     title: brief.title.trim() || 'Our story',
     length: brief.length === undefined
-      ? Math.min(MAX_SPREADS, Math.max(brief.chapters.length, Math.ceil(photos.length * 0.54)))
+      ? Math.max(brief.chapters.length, Math.min(MAX_SPREADS, Math.ceil(photos.length * 0.54)))
       : brief.length,
   };
   const result = await makeEdition(photos, plan, key, (phase, done, total) => {

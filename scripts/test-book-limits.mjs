@@ -24,6 +24,7 @@ function scenario(name, size, requestedSpreads, pins, options = {}) {
       id: 'original', pages: [{ chapter: 'chapter_1', ids: [photos[0].id], caption: 'Original' }],
       plan: { title: 'Wedding', live: true, chapters, pins: pinnedIds, length: requestedSpreads },
     };
+    if (options.templates) saved.plan.templates = options.templates;
     if (options.automatic) delete saved.plan.length;
     const snapshot = structuredClone(saved);
     const collection = { id: 'synthetic', photos };
@@ -64,6 +65,20 @@ function scenario(name, size, requestedSpreads, pins, options = {}) {
         assert.equal(book.plan.length, requestedSpreads);
         assert.equal(pages.length, requestedSpreads);
         assert.ok(pages.every(p => p.ids.length >= 1 && p.ids.length <= 8));
+        if (options.templates?.fourUp) {
+          for (const { design, ids } of pages) {
+            assert.ok([1, 4].includes(design.cut));
+            assert.ok([0, 1, 4].includes(ids.length - design.cut));
+          }
+        }
+        if (options.templates?.twoUp) {
+          for (const { design, ids } of pages) {
+            assert.equal(design.cut, 2);
+            assert.equal(design.left, 'stacked');
+            assert.ok(ids.length === 2 || ids.length === 4);
+            assert.equal(design.right, ids.length === 2 ? 'blank' : 'stacked');
+          }
+        }
         assert.deepEqual(metrics.missingPinIds, []);
         assert.deepEqual(metrics.duplicateIds, []);
         assert.deepEqual(metrics.chapterCoverage, chapters.map(c => c.id));
@@ -78,13 +93,14 @@ function scenario(name, size, requestedSpreads, pins, options = {}) {
 const none = () => [];
 scenario('large collection', 1000, 20, f => f.pins);
 scenario('wedding', 200, 13, f => [f.pins[0], f.manifest.bursts[0][1], f.pins[2], ...f.manifest.rareMoments]);
-scenario('automatic ceiling', 100, 20, none, { automatic: true });
+scenario('explicit above twenty', 100, 21, f => f.pins);
+scenario('automatic default', 100, 54, none, { automatic: true });
 scenario('full capacity', 100, 3, f => [0, 34, 67].flatMap(i => f.photos.slice(i, i + 8).map(p => p.id)));
 scenario('tight budget', 20, 15, none);
 scenario('insufficient', 20, 13, none, { count: 12, conflict: 'INSUFFICIENT_IMAGES' });
 scenario('excess pins', 100, 3, f => f.photos.slice(0, 25).map(p => p.id), { conflict: 'EXCESS_PINS' });
 scenario('unknown pin', 20, 10, () => ['syn_20_99'], { conflict: 'UNKNOWN_PIN' });
-scenario('invalid length', 100, 21, none, { conflict: 'INVALID_LENGTH' });
+scenario('invalid length', 100, 121, none, { conflict: 'INVALID_LENGTH' });
 scenario('timeout', 20, 10, none, { timeout: true });
 scenario('rate limit', 20, 10, none, { rateLimits: 4 });
 scenario('burst timeout', 20, 10, none, { timeout: 'burst', attempts: 21 });
@@ -92,3 +108,13 @@ scenario('proof timeout', 20, 10, none, { timeout: 'proof', attempts: 23 });
 
 scenario('quality shortage', 20, 20, none, { conflict: 'INSUFFICIENT_IMAGES', attempts: 6 });
 scenario('chapter capacity', 20, 1, f => [f.photos[0].id, f.photos[7].id], { conflict: 'EXCESS_PINS', attempts: 8 });
+
+const twoUpOnly = { twoUp: true };
+scenario('two-up only', 100, 3, f => [0, 34, 67].flatMap(i => f.photos.slice(i, i + 3).map(p => p.id)),
+  { templates: twoUpOnly });
+scenario('two-up overflow', 100, 3, f => f.photos.slice(0, 13).map(p => p.id),
+  { templates: twoUpOnly, conflict: 'EXCESS_PINS' });
+scenario('no enabled layouts', 100, 3, f => f.pins, { templates: {}, conflict: 'LAYOUT_CONFLICT' });
+scenario('automatic ceiling', 500, 120, none, { automatic: true });
+scenario('mixed single and grid', 100, 6, f => [0, 34, 67].flatMap(i => f.photos.slice(i, i + 7).map(p => p.id)),
+  { templates: { fullPage: true, fourUp: true } });

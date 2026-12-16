@@ -1,16 +1,10 @@
-import { MAX_SPREADS, PHOTOS_PER_SPREAD, LAYER_1_QUESTIONS, classifyWithDecisionsAPI, compilePhotoBook } from './photoBook.js';
+import { MAX_SPREADS, BookConstraintConflictError, spreadLayouts, LAYER_1_QUESTIONS, classifyWithDecisionsAPI, compilePhotoBook } from './photoBook.js';
 import { runStageABurstDedup, runStageBProofCritic } from './refinementEngine.js';
 import { localAnswers } from './folio/local.js';
 import { assessPhotoCulling, DEFAULT_CULL_THRESHOLD } from './photoCulling.js';
 import { questionsFor, sampleChapter, spreadPhotos } from './editionPlan.js';
 
-export class BookConstraintConflictError extends Error {
-  constructor(code, message) {
-    super(message);
-    this.name = 'BookConstraintConflictError';
-    this.code = code;
-  }
-}
+export { BookConstraintConflictError };
 
 export async function makeEdition(photos, plan, key, progress) {
   const story = questionsFor(plan.chapters, plan.checks);
@@ -20,13 +14,18 @@ export async function makeEdition(photos, plan, key, progress) {
   const pinSet = new Set(plan.pins);
   const ids = new Set(photos.map(p => p.id));
   if (!Number.isInteger(plan.length) || plan.length < 1 || plan.length > MAX_SPREADS)
-    throw new BookConstraintConflictError('INVALID_LENGTH', 'Choose between 1 and 20 interior spreads.');
+    throw new BookConstraintConflictError('INVALID_LENGTH', `Choose between 1 and ${MAX_SPREADS} interior spreads.`);
   if (ids.size < plan.length)
     throw new BookConstraintConflictError('INSUFFICIENT_IMAGES', 'Add more photos or request fewer spreads.');
   if ([...pinSet].some(id => !ids.has(id)))
     throw new BookConstraintConflictError('UNKNOWN_PIN', 'A pinned photo is missing from this collection.');
-  if (pinSet.size > plan.length * PHOTOS_PER_SPREAD)
-    throw new BookConstraintConflictError('EXCESS_PINS', 'At most eight photos fit on each spread.');
+  const templates = plan.templates ?? { twoPageSpread: true, fullPage: true, twoUp: true, threeUp: true, fourUp: true };
+  const { min, max } = spreadLayouts(templates);
+  const required = plan.length * min;
+  if (ids.size < required)
+    throw new BookConstraintConflictError('LAYOUT_CONFLICT', 'Too few photos for the enabled layouts.');
+  if (pinSet.size > plan.length * max)
+    throw new BookConstraintConflictError('EXCESS_PINS', `Enabled layouts fit at most ${max} photos per spread.`);
   const classified = [];
   const pinCounts = new Map();
   let minimum = 0;
@@ -54,12 +53,12 @@ export async function makeEdition(photos, plan, key, progress) {
       const chapter = answers.story_chapter.choice;
       const count = pinCounts.get(chapter) || 0;
       pinCounts.set(chapter, count + 1);
-      if (count % PHOTOS_PER_SPREAD === 0) minimum++;
+      if (count % max === 0) minimum++;
       if (minimum > plan.length)
         throw new BookConstraintConflictError('EXCESS_PINS', 'Pinned photos need more chapter spreads.');
     }
     if (pinSet.has(p.id) || !assessPhotoCulling(answers).isCulled) eligibleCount++;
-    if (eligibleCount + ids.size < plan.length)
+    if (eligibleCount + ids.size < required)
       throw new BookConstraintConflictError('INSUFFICIENT_IMAGES', 'Too few photos passed the quality checks.');
     classified.push({ ...p, status: 'done', answers });
   }
@@ -70,7 +69,7 @@ export async function makeEdition(photos, plan, key, progress) {
     enforceRhythm: true,
     temporalAdherence: 'artistic',
     enforceTimeline: false,
-    templates: { twoPageSpread: true, fullPage: true, twoUp: true, threeUp: true, fourUp: true },
+    templates,
   };
   progress('Checking similar frames', 0, 1);
   const bursts = await runStageABurstDedup({
@@ -81,7 +80,7 @@ export async function makeEdition(photos, plan, key, progress) {
     apiKey: key,
     onProgress: ({ done, total }) => progress('Checking similar frames', done, total),
   });
-  if (eligibleCount - bursts.suppressedIds.size < plan.length)
+  if (eligibleCount - bursts.suppressedIds.size < required)
     throw new BookConstraintConflictError('INSUFFICIENT_IMAGES', 'Too few distinct photos remain after burst selection.');
   progress('Composing pages', 0, 1);
   const result = await runStageBProofCritic({
