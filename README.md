@@ -38,12 +38,17 @@ npm run build
 
 ### Reproduce the pull request check
 
-In the **Tests and production build** job, find the PR head, checked-out merge
-commit and Node/npm versions in the job summary or the **Record candidate and runtime** log. Use a fresh
-checkout of the logged merge commit with Node 26.12.0 and its bundled npm.
+The **Tests and production build** job runs on Ubuntu 24.04 with Node 26.12.0
+and its bundled npm. The job summary and **Record candidate and runtime** log
+show the PR head, checked-out merge commit and runtime versions.
+
+In a disposable clone, set `MERGE_SHA` to the **Checked out** value from the
+run. Use the same Node and npm versions, then run the following commands.
 
 ```bash
-npm ci && npm test && npm run build
+git fetch origin "$MERGE_SHA" &&
+  git switch --detach "$MERGE_SHA" &&
+  npm ci && npm test && npm run build
 ```
 
 The check uses synthetic tests and requires no API keys. To verify failure in a
