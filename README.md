@@ -35,3 +35,19 @@ npm run build
 ## Tests
 
 `npm test` checks burst eligibility, chapter planning and per-spread editing.
+
+### Reproduce the pull request check
+
+In the **Tests and production build** job, find the PR head, checked-out merge
+commit and Node/npm versions in the job summary or the **Record candidate and runtime** log. Use a fresh
+checkout of the logged merge commit with Node 26.12.0 and its bundled npm.
+
+```bash
+npm ci && npm test && npm run build
+```
+
+The check uses synthetic tests and requires no API keys. To verify failure in a
+disposable checkout, change the expected value of `getNoulYesProb(null)` from
+`0` to `1` in `scripts/test-burst-eligibility.mjs`. The test must exit nonzero
+and skip the build. Save the failed job log, restore the assertion, then
+repeat the check and save the passing job log with its candidate SHA.
