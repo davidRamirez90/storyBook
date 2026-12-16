@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test scripts/test-burst-eligibility.mjs scripts/test-edition-plan.mjs scripts/test-book-edits.mjs scripts/test-synthetic-fixtures.mjs scripts/test-book-limits.mjs"
+    "test": "node --test scripts/test-burst-eligibility.mjs scripts/test-edition-plan.mjs scripts/test-book-edits.mjs scripts/test-synthetic-fixtures.mjs scripts/test-book-limits.mjs scripts/test-trace-sanitization.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:broken-save": "node scripts/verify-broken-save-detection.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
@@ -17,6 +19,8 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.7",
     "@vitejs/plugin-react": "^4.5.0",
+    "fflate": "^0.8.4",
+    "playwright": "^1.64.1",
     "tailwindcss": "^4.1.7",
     "vite": "^6.3.5"
   }
