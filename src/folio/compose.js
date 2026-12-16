@@ -1,4 +1,4 @@
-import { generateLayer2SchemaWithLLM, resizeImageFile, loadSamplePhotosAsync } from '../photoBook.js';
+import { MAX_SPREADS, generateLayer2SchemaWithLLM, resizeImageFile, loadSamplePhotosAsync } from '../photoBook.js';
 import { localPlan, fromGenerated } from '../editionPlan.js';
 import { makeEdition } from '../editionEngine.js';
 import { asBook, uid } from './book.js';
@@ -83,7 +83,9 @@ export async function compose(collection, brief, key, report) {
   const plan = {
     ...brief,
     title: brief.title.trim() || 'Our story',
-    length: Math.max(brief.chapters.length, Math.min(120, Math.ceil(photos.length * 0.54))),
+    length: brief.length === undefined
+      ? Math.max(brief.chapters.length, Math.min(MAX_SPREADS, Math.ceil(photos.length * 0.54)))
+      : brief.length,
   };
   const result = await makeEdition(photos, plan, key, (phase, done, total) => {
     const step = [

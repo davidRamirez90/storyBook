@@ -14,7 +14,7 @@ const score = score => ({ type: 'score', score });
 const noul = yes => ({ type: 'noul', noul: yes ? 0.99 : 0.01 });
 
 export function generateSyntheticWeddingCollection({ size, seed = 6 }) {
-  if (![20, 100, 500, 1000].includes(size)) throw RangeError('Unsupported collection size');
+  if (![20, 100, 200, 500, 1000].includes(size)) throw RangeError('Unsupported collection size');
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw RangeError('Expected a uint32 seed');
   const random = mulberry32(seed);
   const pick = (...options) => options[Math.floor(random() * options.length)];

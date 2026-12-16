@@ -570,7 +570,7 @@ async function callCompositeCritic({ base64NoPrefix, questions, engineMode, apiK
     });
     if (!res.ok) {
       const txt = await res.text().catch(() => res.statusText);
-      throw new Error(`Refinement Decisions API (${res.status}): ${txt.slice(0, 180)}`);
+      throw Object.assign(new Error(`Refinement Decisions API (${res.status}): ${txt.slice(0, 180)}`), { status: res.status });
     }
     const data = await res.json();
     const inputTokens = data.usage?.input_tokens ?? (resolution === 'medium' ? 680 : 266) + Math.ceil(JSON.stringify(questions).length / 4);
@@ -610,7 +610,7 @@ Questions:\n${JSON.stringify(questions, null, 2)}`;
     });
     if (!res.ok) {
       const txt = await res.text().catch(() => res.statusText);
-      throw new Error(`Refinement Vision Fallback (${res.status}): ${txt.slice(0, 180)}`);
+      throw Object.assign(new Error(`Refinement Vision Fallback (${res.status}): ${txt.slice(0, 180)}`), { status: res.status });
     }
     const data = await res.json();
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
@@ -645,6 +645,7 @@ function getPhotoQualityRank(p) {
 
 export async function runStageABurstDedup({
   photos,
+  pinnedIds = new Set(),
   cullThreshold = DEFAULT_CULL_THRESHOLD,
   engineMode = 'simulator',
   apiKey = '',
@@ -655,7 +656,7 @@ export async function runStageABurstDedup({
     (photo) =>
       photo?.status === 'done' &&
       photo.answers &&
-      !assessPhotoCulling(photo.answers, cullThreshold).isCulled
+      (pinnedIds.has(photo.id) || !assessPhotoCulling(photo.answers, cullThreshold).isCulled)
   );
   const { clusters } = detectBurstClusters(eligiblePhotos);
   const suppressedIds = new Set();
@@ -723,7 +724,8 @@ export async function runStageABurstDedup({
             }
           }
         }
-      } catch {
+      } catch (error) {
+        if (['AbortError', 'TimeoutError'].includes(error.name) || error.status === 429) throw error;
         // Graceful fallback to local visual + score winner
       }
     }
@@ -735,6 +737,7 @@ export async function runStageABurstDedup({
     }
 
     if (areNearDups) {
+      for (const p of cluster.photos) if (pinnedIds.has(p.id)) keeperIds.add(p.id);
       const removedNames = [];
       cluster.photos.forEach((p) => {
         if (!keeperIds.has(p.id)) {
@@ -964,7 +967,8 @@ export async function runStageBProofCritic({
               totalOutputTokens += res.usage.outputTokens;
               totalCostUsd += res.usage.costUsd;
             }
-          } catch {
+          } catch (error) {
+            if (['AbortError', 'TimeoutError'].includes(error.name) || error.status === 429) throw error;
             // Fall back to deterministic simulator if API call fails
           }
         }
@@ -1022,7 +1026,7 @@ export async function runStageBProofCritic({
           if (twinPair) {
             const [p1, p2] = twinPair;
             const weaker = (p1.meta?.compositeScore ?? 0) >= (p2.meta?.compositeScore ?? 0) ? p2 : p1;
-            if (!nextConstraints.suppressedIds.has(weaker.id)) {
+            if (!bookConfig?.pinnedIds?.has(weaker.id) && !nextConstraints.suppressedIds.has(weaker.id)) {
               nextConstraints.suppressedIds.add(weaker.id);
               mutationsThisPass += 1;
               fixesApplied.push(`Pass ${pass}: Removed near-duplicate "${weaker.name}" from Spread ${sp.index + 1}`);
@@ -1064,7 +1068,7 @@ export async function runStageBProofCritic({
             const weakest = [...spPhotos].sort(
               (a, b) => (a.meta?.compositeScore ?? 0) - (b.meta?.compositeScore ?? 0)
             )[0];
-            if (weakest && !nextConstraints.suppressedIds.has(weakest.id)) {
+            if (weakest && !bookConfig?.pinnedIds?.has(weakest.id) && !nextConstraints.suppressedIds.has(weakest.id)) {
               nextConstraints.suppressedIds.add(weakest.id);
               mutationsThisPass += 1;
               fixesApplied.push(`Pass ${pass}: Replaced low-coherence frame "${weakest.name}" on Spread ${sp.index + 1}`);

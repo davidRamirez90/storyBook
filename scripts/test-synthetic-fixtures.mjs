@@ -2,32 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { generateSyntheticWeddingCollection as generate, assertNoPersonalData } from './fixtures/synthetic-wedding.mjs';
-import { syntheticKey, withMockedFetch, UnexpectedNetworkAccessError } from './fixtures/api-fixtures.mjs';
+import { stubCanvas, syntheticKey, withMockedFetch, UnexpectedNetworkAccessError } from './fixtures/api-fixtures.mjs';
 import { generateLayer2SchemaWithLLM } from '../src/photoBook.js';
 import { fromGenerated, spreadPhotos } from '../src/editionPlan.js';
 import { makeEdition } from '../src/editionEngine.js';
 import { assessPhotoCulling } from '../src/photoCulling.js';
 import { runStageABurstDedup, runStageBProofCritic } from '../src/refinementEngine.js';
-
-function stubCanvas(t) {
-  const noop = () => {};
-  const ctx = {
-    save: noop, restore: noop, beginPath: noop, rect: noop, clip: noop, drawImage: noop,
-    fillRect: noop, fillText: noop, createLinearGradient: () => ({ addColorStop: noop }),
-  };
-  globalThis.document = {
-    createElement: () => ({ getContext: () => ctx, toDataURL: () => 'data:image/jpeg;base64,c3lu' }),
-  };
-  globalThis.Image = class {
-    width = 800;
-    height = 600;
-    set src(_) { this.onload(); }
-  };
-  t.after(() => {
-    delete globalThis.document;
-    delete globalThis.Image;
-  });
-}
 
 const plan = () => generateLayer2SchemaWithLLM('Synthetic wedding', syntheticKey, true);
 
@@ -42,9 +22,9 @@ async function replay({ photos, pins, manifest }) {
     assert.deepEqual(dedup.suppressedIds, new Set(groups.flatMap(group => group.slice(1))));
     const edition = await makeEdition(photos, { pins, chapters, live: true, length: 10 }, syntheticKey, () => {});
     assert.deepEqual(edition.answers, photos.map(p => ({ id: p.id, chapter: p.answers.story_chapter.choice })));
-    assert.deepEqual(edition.spreads.filter(s => s.manual).flatMap(spreadPhotos).map(p => p.id), pins);
     const spreads = edition.spreads.map(s => spreadPhotos(s).map(p => p.id));
-    assert.ok(spreads.length > pins.length);
+    assert.equal(spreads.length, 10);
+    assert.deepEqual(spreads.flat().filter(id => pins.includes(id)).sort(), [...pins].sort());
     assert.ok(spreads.flat().every(id => !dedup.suppressedIds.has(id)));
     assert.equal(calls.filter(c => c.kind === 'classification').length, photos.length);
     assert.equal(calls.filter(c => c.kind === 'burst').length, groups.length * 2);

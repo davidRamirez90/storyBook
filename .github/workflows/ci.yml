@@ -33,3 +33,12 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Publish book limit counts
+        if: always() && hashFiles('test-results/book-limits-report.json') != ''
+        run: |
+          {
+            echo '### Book limit regression counts'
+            echo '```json'
+            cat test-results/book-limits-report.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
