@@ -50,6 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -57,6 +58,17 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:decisions
+      - name: Record offline Decisions browser results
+        if: always() && hashFiles('test-results/decisions-eval/ci-summary.json') != ''
+        run: |
+          {
+            echo '### Chromium Decisions evaluation (fake upstream)'
+            echo "PR head ${{ github.event.pull_request.head.sha }} / checkout $(git rev-parse HEAD)"
+            echo '```json'
+            cat test-results/decisions-eval/ci-summary.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - run: npm run test:e2e
       - run: npm run test:e2e:broken-save
       - name: Record synthetic first-use measurements

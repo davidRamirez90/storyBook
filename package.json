@@ -7,9 +7,11 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test scripts/test-burst-eligibility.mjs scripts/test-edition-plan.mjs scripts/test-book-edits.mjs scripts/test-synthetic-fixtures.mjs scripts/test-book-limits.mjs scripts/test-trace-sanitization.mjs",
+    "test": "node --test scripts/test-burst-eligibility.mjs scripts/test-edition-plan.mjs scripts/test-book-edits.mjs scripts/test-synthetic-fixtures.mjs scripts/test-book-limits.mjs scripts/test-trace-sanitization.mjs scripts/test-decisions-eval-harness.mjs",
     "test:e2e": "playwright test",
-    "test:e2e:broken-save": "node scripts/verify-broken-save-detection.mjs"
+    "test:e2e:broken-save": "node scripts/verify-broken-save-detection.mjs",
+    "test:decisions": "npm run build && node scripts/check-decisions-eval.mjs",
+    "eval:decisions:live": "node scripts/run-decisions-eval.mjs --live"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",

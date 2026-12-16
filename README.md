@@ -56,3 +56,7 @@ disposable checkout, change the expected value of `getNoulYesProb(null)` from
 `0` to `1` in `scripts/test-burst-eligibility.mjs`. The test must exit nonzero
 and skip the build. Save the failed job log, restore the assertion, then
 repeat the check and save the passing job log with its candidate SHA.
+
+## Story evaluation
+
+Run `npm run test:decisions` with Playwright Chromium installed for the offline synthetic comparison and burst and proof fallback controls. See [the operator guide](docs/live-decisions-eval.md) for the blind review protocol and the separate, manually authorized live command.
