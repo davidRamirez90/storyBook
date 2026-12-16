@@ -1,0 +1,95 @@
+{
+  "revision": "f79f878",
+  "scenarios": [
+    {
+      "name": "large collection",
+      "requestedSpreads": 20,
+      "plannedSpreads": 120,
+      "actualSpreads": 140,
+      "pinnedIds": [
+        "syn_1000_5",
+        "syn_1000_6",
+        "syn_1000_105",
+        "syn_1000_106",
+        "syn_1000_205",
+        "syn_1000_206",
+        "syn_1000_305",
+        "syn_1000_306",
+        "syn_1000_405",
+        "syn_1000_406",
+        "syn_1000_505",
+        "syn_1000_506",
+        "syn_1000_605",
+        "syn_1000_606",
+        "syn_1000_705",
+        "syn_1000_706",
+        "syn_1000_805",
+        "syn_1000_806",
+        "syn_1000_905",
+        "syn_1000_906"
+      ],
+      "missingPinIds": [],
+      "chapterCoverage": [
+        "chapter_1",
+        "chapter_2",
+        "chapter_3"
+      ],
+      "duplicateIds": [],
+      "attemptCount": 1050,
+      "conflictCode": null,
+      "savedEditionUnchanged": true,
+      "unpinnedSpreads": 120,
+      "appendedPinIds": [
+        "syn_1000_5",
+        "syn_1000_6",
+        "syn_1000_105",
+        "syn_1000_106",
+        "syn_1000_205",
+        "syn_1000_206",
+        "syn_1000_305",
+        "syn_1000_306",
+        "syn_1000_405",
+        "syn_1000_406",
+        "syn_1000_505",
+        "syn_1000_506",
+        "syn_1000_605",
+        "syn_1000_606",
+        "syn_1000_705",
+        "syn_1000_706",
+        "syn_1000_805",
+        "syn_1000_806",
+        "syn_1000_905",
+        "syn_1000_906"
+      ]
+    },
+    {
+      "name": "wedding",
+      "requestedSpreads": 13,
+      "plannedSpreads": 108,
+      "actualSpreads": 46,
+      "pinnedIds": [
+        "syn_200_5",
+        "syn_200_3",
+        "syn_200_105",
+        "syn_200_98",
+        "syn_200_198"
+      ],
+      "missingPinIds": [],
+      "chapterCoverage": [
+        "chapter_1",
+        "chapter_2",
+        "chapter_3"
+      ],
+      "duplicateIds": [],
+      "attemptCount": 215,
+      "conflictCode": null,
+      "savedEditionUnchanged": true,
+      "unpinnedSpreads": 43,
+      "appendedPinIds": [
+        "syn_200_5",
+        "syn_200_3",
+        "syn_200_105"
+      ]
+    }
+  ]
+}

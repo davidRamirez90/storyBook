@@ -25,3 +25,4 @@ dist-ssr
 
 # Local private test photo sets (never commit)
 assets/
+/test-results/

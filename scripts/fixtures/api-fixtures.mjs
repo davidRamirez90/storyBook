@@ -77,7 +77,7 @@ export function installNetworkGuard({ photos = [], timeout = false, rateLimits =
       }
     }
     if (!answers) return block();
-    if (timeout) {
+    if (timeout === true || timeout === kind) {
       calls.push({ kind, error: 'AbortError' });
       throw new DOMException('Synthetic timeout', 'AbortError');
     }
@@ -107,4 +107,24 @@ export async function withMockedFetch(options, run) {
   } finally {
     guard.restore();
   }
+}
+
+export function stubCanvas(t) {
+  const noop = () => {};
+  const ctx = {
+    save: noop, restore: noop, beginPath: noop, rect: noop, clip: noop, drawImage: noop,
+    fillRect: noop, fillText: noop, createLinearGradient: () => ({ addColorStop: noop }),
+  };
+  globalThis.document = {
+    createElement: () => ({ getContext: () => ctx, toDataURL: () => 'data:image/jpeg;base64,c3lu' }),
+  };
+  globalThis.Image = class {
+    width = 800;
+    height = 600;
+    set src(_) { this.onload(); }
+  };
+  t.after(() => {
+    delete globalThis.document;
+    delete globalThis.Image;
+  });
 }

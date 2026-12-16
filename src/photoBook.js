@@ -5,6 +5,9 @@ import {
 
 import { assessPhotoCulling, getNoulYesProb } from './photoCulling.js';
 
+export const MAX_SPREADS = 20;
+export const PHOTOS_PER_SPREAD = 8;
+
 const LAYER_1_QUESTIONS = {
   shot_scale: {
     type: 'choice',
@@ -133,6 +136,7 @@ async function fetchWithBackoff(url, options, maxRetries = 3) {
       apiErr.rawBody = errText;
       throw apiErr;
     } catch (err) {
+      if (err.name === 'AbortError' || err.name === 'TimeoutError') throw err;
       if (!err.status) {
         err.status = 'Network / CORS';
         err.rawBody = err.message || 'Fetch failed before receiving an HTTP response.';
@@ -873,6 +877,7 @@ export function compilePhotoBook(
     };
   }
 
+  const pinnedIds = config.pinnedIds ?? new Set();
   const suppressedIds = refinementConstraints?.suppressedIds || new Set();
   const disallowNarrowStripIds = refinementConstraints?.disallowNarrowStripIds || new Set();
   const pairBans = refinementConstraints?.pairBans || new Set();
@@ -937,7 +942,7 @@ export function compilePhotoBook(
       },
     };
 
-    if (isCulled) {
+    if (isCulled && !pinnedIds.has(photo.id)) {
       culled.push({
         ...enriched,
         cullReason:
@@ -945,7 +950,7 @@ export function compilePhotoBook(
             ? `Unbeabsichtigte Unschärfe (${Math.round(blurProb * 100)}%)`
             : `Geschlossene Augen / ungünstiger Moment (${Math.round(awkwardProb * 100)}%)`,
       });
-    } else if (suppressedIds.has(photo.id)) {
+    } else if (suppressedIds.has(photo.id) && !pinnedIds.has(photo.id)) {
       burstReserve.push(enriched);
     } else {
       candidates.push(enriched);
@@ -1007,7 +1012,7 @@ export function compilePhotoBook(
   }
 
   // 3. Mandatory Chapter Spread Budgeting (Proportional + User Emphasis Weights + Direct +/- Offsets)
-  const targetSpreads = Math.max(1, Math.min(120, Math.round(config.targetSpreads || 20)));
+  const targetSpreads = Math.max(1, Math.min(MAX_SPREADS, Math.round(config.targetSpreads || MAX_SPREADS)));
   const chapterMeta = activeChapters.map((ch) => {
     const chPhotos = byChapter[ch];
     const milestoneCount = chPhotos.filter(
@@ -1022,60 +1027,53 @@ export function compilePhotoBook(
     return { ch, weight, maxSpreads, totalPhotos: chPhotos.length };
   });
 
+  // Reserve pin capacity first, then give each remaining chapter a spread before weighting extras.
   const chapterBudgets = {};
-  activeChapters.forEach((ch) => {
-    chapterBudgets[ch] = 0;
-  });
+  let remaining = targetSpreads;
+  for (const { ch } of chapterMeta) {
+    const count = byChapter[ch].filter(p => pinnedIds.has(p.id)).length;
+    chapterBudgets[ch] = Math.ceil(count / PHOTOS_PER_SPREAD);
+    remaining -= chapterBudgets[ch];
+  }
+  for (const { ch } of [...chapterMeta].sort((a, b) => b.weight - a.weight)) {
+    if (remaining > 0 && !chapterBudgets[ch]) {
+      chapterBudgets[ch] = 1;
+      remaining--;
+    }
+  }
 
-  if (targetSpreads >= activeChapters.length) {
-    chapterMeta.forEach((m) => {
-      chapterBudgets[m.ch] = 1;
+  while (remaining > 0) {
+    const eligible = chapterMeta.filter((m) => chapterBudgets[m.ch] < m.maxSpreads);
+    if (eligible.length === 0) break;
+
+    const totalWeight = eligible.reduce((sum, m) => sum + m.weight, 0) || 1;
+    const exactShares = eligible.map((m) => {
+      const exact = (m.weight / totalWeight) * remaining;
+      const cap = m.maxSpreads - chapterBudgets[m.ch];
+      const floor = Math.min(cap, Math.floor(exact));
+      return { ch: m.ch, floor, rem: exact - Math.floor(exact), cap };
     });
-    let remaining = targetSpreads - activeChapters.length;
 
-    while (remaining > 0) {
-      const eligible = chapterMeta.filter((m) => chapterBudgets[m.ch] < m.maxSpreads);
-      if (eligible.length === 0) break;
+    let assigned = 0;
+    exactShares.forEach((s) => {
+      if (s.floor > 0) {
+        chapterBudgets[s.ch] += s.floor;
+        assigned += s.floor;
+      }
+    });
+    remaining -= assigned;
 
-      const totalWeight = eligible.reduce((sum, m) => sum + m.weight, 0) || 1;
-      const exactShares = eligible.map((m) => {
-        const exact = (m.weight / totalWeight) * remaining;
-        const cap = m.maxSpreads - chapterBudgets[m.ch];
-        const floor = Math.min(cap, Math.floor(exact));
-        return { ch: m.ch, floor, rem: exact - Math.floor(exact), cap };
-      });
-
-      let assigned = 0;
-      exactShares.forEach((s) => {
-        if (s.floor > 0) {
-          chapterBudgets[s.ch] += s.floor;
-          assigned += s.floor;
-        }
-      });
-      remaining -= assigned;
-
-      if (remaining > 0) {
-        const byRem = exactShares
-          .filter((s) => chapterBudgets[s.ch] < chapterMeta.find((m) => m.ch === s.ch).maxSpreads)
-          .sort((a, b) => b.rem - a.rem);
-        if (byRem.length === 0) break;
-        const toGive = Math.min(remaining, byRem.length);
-        for (let i = 0; i < toGive; i++) {
-          chapterBudgets[byRem[i].ch] += 1;
-          remaining -= 1;
-        }
+    if (remaining > 0) {
+      const byRem = exactShares
+        .filter((s) => chapterBudgets[s.ch] < chapterMeta.find((m) => m.ch === s.ch).maxSpreads)
+        .sort((a, b) => b.rem - a.rem);
+      if (byRem.length === 0) break;
+      const toGive = Math.min(remaining, byRem.length);
+      for (let i = 0; i < toGive; i++) {
+        chapterBudgets[byRem[i].ch] += 1;
+        remaining -= 1;
       }
     }
-  } else {
-    const topChapters = new Set(
-      [...chapterMeta]
-        .sort((a, b) => b.weight - a.weight)
-        .slice(0, targetSpreads)
-        .map((m) => m.ch)
-    );
-    activeChapters.forEach((ch) => {
-      if (topChapters.has(ch)) chapterBudgets[ch] = 1;
-    });
   }
 
   // Apply direct user expand / contract (+/-) chapter adjustments cleanly within photo availability
@@ -1110,9 +1108,11 @@ export function compilePhotoBook(
     lastPageTemplate,
     lastPageEnergy,
     reserveOneForRight = false,
-    anchorChronoRank = null
+    anchorChronoRank = null,
+    reserve = 0
   ) => {
-    const rawPool = remainingInChapter(ch);
+    const available = remainingInChapter(ch);
+    const rawPool = available.slice(0, Math.max(0, available.length - reserve));
     if (rawPool.length === 0) return null;
 
     // In 'strict' mode, pack strictly in chronological order (top-scoring photos pre-selected, then sequenced in time!)
@@ -1389,6 +1389,29 @@ export function compilePhotoBook(
         .sort((a, b) => a.meta.chronoRank - b.meta.chronoRank);
     }
 
+    // Distribute keeps within the budget. Each side can hold up to four frames.
+    const pins = byChapter[ch].filter(p => pinnedIds.has(p.id));
+    const pinnedPage = frames => ({
+      template: [null, 'fullPage', 'twoUp', 'threeUp', 'fourUp'][frames.length],
+      chapter: ch,
+      photos: frames.map(p => takePhoto(p, ch)),
+      chronoRank: frames[0].meta.chronoRank,
+      energy: frames[0].meta.energy,
+      placementReason: 'Pinned',
+    });
+    while (pins.length && builtForChapter < budget) {
+      const slots = budget - builtForChapter;
+      const frames = pins.splice(0, Math.max(2, Math.ceil(pins.length / slots)));
+      const cut = Math.ceil(frames.length / 2);
+      const left = pinnedPage(frames.slice(0, cut));
+      const right = frames.length > 1
+        ? pinnedPage(frames.slice(cut))
+        : buildSinglePage(ch, left.template, left.energy, false, left.chronoRank, slots - 1);
+      chapterSpreads.push({ type: 'split', chapter: ch, left, right, chronoRank: left.chronoRank });
+      builtForChapter++;
+      chapterSpreadCount[ch]++;
+    }
+
     // Anchor this chapter with a 2-Page Panoramic Spread (Favorite Moment Hero gets top priority!)
     if (config.templates.twoPageSpread && builtForChapter < budget && temporalAdherence !== 'strict') {
       const pool = remainingInChapter(ch);
@@ -1420,13 +1443,14 @@ export function compilePhotoBook(
     }
 
     while (builtForChapter < budget && remainingInChapter(ch).length > 0) {
-      const hasMultipleLeft = remainingInChapter(ch).length >= 2;
-      const left = buildSinglePage(ch, lastTemplate, lastEnergy, hasMultipleLeft, null);
+      const reserve = budget - builtForChapter - 1;
+      const hasMultipleLeft = remainingInChapter(ch).length - reserve >= 2;
+      const left = buildSinglePage(ch, lastTemplate, lastEnergy, hasMultipleLeft, null, reserve);
       if (!left) break;
       lastTemplate = left.template;
       lastEnergy = left.energy;
 
-      const right = buildSinglePage(ch, lastTemplate, lastEnergy, false, left.chronoRank);
+      const right = buildSinglePage(ch, lastTemplate, lastEnergy, false, left.chronoRank, reserve);
       if (right) {
         lastTemplate = right.template;
         lastEnergy = right.energy;
