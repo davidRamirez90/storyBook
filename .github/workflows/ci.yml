@@ -42,3 +42,37 @@ jobs:
             cat test-results/book-limits-report.json
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  e2e:
+    name: Synthetic editor journeys
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26.12.0'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:e2e
+      - run: npm run test:e2e:broken-save
+      - name: Record synthetic first-use measurements
+        if: always() && hashFiles('test-results/e2e/first-use-metrics-*.json') != ''
+        run: |
+          {
+            echo '### Automated desktop and tablet emulation (no physical iPad)'
+            echo '```json'
+            cat test-results/e2e/first-use-metrics-*.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: synthetic-editor-failures
+          retention-days: 7
+          path: |
+            test-results/*/sanitized/**/trace.zip
+            test-results/*/*/test-failed-*.png
