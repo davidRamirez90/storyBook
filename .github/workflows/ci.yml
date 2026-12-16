@@ -1,0 +1,35 @@
+name: CI
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Tests and production build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26.12.0'
+          package-manager-cache: false
+      - name: Record candidate and runtime
+        shell: bash
+        run: |
+          checked_out=$(git rev-parse HEAD)
+          node_version=$(node --version)
+          npm_version=$(npm --version)
+          {
+            echo "- PR head: ${{ github.event.pull_request.head.sha }}"
+            echo "- Checked out: $checked_out"
+            echo "- Node.js: $node_version"
+            echo "- npm: $npm_version"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
