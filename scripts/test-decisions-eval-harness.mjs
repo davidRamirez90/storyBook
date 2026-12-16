@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeEdition } from '../src/editionEngine.js';
-import { newBrief, propose } from '../src/folio/compose.js';
-import { asBook } from '../src/folio/book.js';
+import { registerHooks } from 'node:module';
+import { installObserver, instrument } from '../tests/e2e/helpers/decisions-observer.mjs';
 import { brief, pool, pins, title, length } from './fixtures/staged-wedding-eval.mjs';
 import { writeReview } from './decisions-eval-review.mjs';
 import { chronological } from './decisions-eval-baseline.mjs';
@@ -100,6 +99,18 @@ test('hard budgets, terminal failures and zero retries', async () => {
 });
 
 test('real edition pipeline requires every stage, rejects fake live and records burst and proof fallback', async (t) => {
+  const hooks = registerHooks({
+    load(url, context, next) {
+      const loaded = next(url, context);
+      if (!url.includes('/src/')) return loaded;
+      return { ...loaded, source: instrument(loaded.source.toString(), url.split('/src/').at(-1)) };
+    },
+  });
+  t.after(() => {
+    hooks.deregister();
+    delete globalThis.__folioEval;
+  });
+  const { compose, newBrief, propose } = await import('../src/folio/compose.js');
   // Canvas drawing is covered by Chromium. Keep actual question generation and API clients here.
   const ctx = new Proxy(
     { createLinearGradient: () => ({ addColorStop() {} }) },
@@ -128,8 +139,9 @@ test('real edition pipeline requires every stage, rejects fake live and records 
   const original = globalThis.fetch;
   t.after(() => (globalThis.fetch = original));
   let device;
-  for (const mode of ['device', 'happy', 'burst-fallback', 'proof-fallback']) {
+  for (const mode of ['device', 'happy', 'ignored-proof', 'burst-fallback', 'proof-fallback']) {
     const f = gate(mode);
+    installObserver(mode === 'ignored-proof');
     f.bindAssets(assets.map((p) => ({ hash: imageHash(p.dataUrl) })));
     globalThis.fetch = async (url, options) => {
       const result = await f.send({ url, ...options });
@@ -139,8 +151,8 @@ test('real edition pipeline requires every stage, rejects fake live and records 
       { ...newBrief(false), title, prompt: brief, pins, length, live: mode !== 'device' },
       dummy,
     );
-    const edition = await makeEdition(assets, plan, dummy, () => {});
-    const book = asBook(edition, 'synthetic', assets);
+    const book = await compose({ id: 'synthetic', photos: assets }, plan, dummy, () => {});
+    const { evidence } = globalThis.__folioEval;
     assert.equal(book.pages.length, length);
     const draft = {
       assets, files: pool, ms: 10,
@@ -159,7 +171,8 @@ test('real edition pipeline requires every stage, rejects fake live and records 
         layouts.map((s) => s.photos.length),
       );
     } else if (mode === 'happy') {
-      f.verify(false);
+      f.verify(false, evidence, book);
+      assert.equal(f.report.consumptionVerified, true);
       const packet = {};
       await writeReview(device, draft, f.report.mode, (name, data) => { packet[name] = data; });
       const { mapping } = packet['unblind-key.json'];
@@ -173,6 +186,16 @@ test('real edition pipeline requires every stage, rejects fake live and records 
       assert.doesNotMatch(packet['scorecard.md'], /device|happy|chronological|offline-fake/);
       assert.equal(f.report.verdict, null);
       assert.throws(() => f.verify(true), /wrong-upstream/);
+      assert.throws(() => f.verify(false, evidence, { ...book, pages: [] }), /unverified-consumption/);
+      assert.throws(() => f.verify(false), /unverified-consumption/);
+      assert.equal(f.report.verdict, null);
+    } else if (mode === 'ignored-proof') {
+      assert.throws(() => f.verify(false, evidence, book), /unverified-consumption/);
+      assert.equal(f.report.transport, 'provider-requests-verified');
+      assert(f.report.calls.every((call) => call.status === 200));
+      const proof = f.report.stages.proofCritic;
+      assert(proof.consumed > 0 && proof.local > 0 && proof.fallbackDetected);
+      assert.equal(proof.consumed, proof.answered - 1);
       assert.equal(f.report.verdict, null);
     } else {
       assert.throws(() => f.verify(false));

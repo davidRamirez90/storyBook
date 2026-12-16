@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { brief, pool } from '../../../scripts/fixtures/staged-wedding-eval.mjs';
 
@@ -195,7 +196,8 @@ export function forwarder({ key, fake, live = false, limits = caps, now = () => 
   }
   function summarize() {
     report.verdict = null;
-    report.stages = {};
+    report.consumptionVerified = false;
+    report.stages ||= {};
     for (const stage of ['planning', 'classification', 'burstDedup', 'proofCritic']) {
       const calls = report.calls.filter((c) => c.stage === stage);
       const attempted = calls.length;
@@ -203,16 +205,33 @@ export function forwarder({ key, fake, live = false, limits = caps, now = () => 
       const failed = attempted - answered;
       const required = stage === 'classification' ? pool.length : 1;
       report.stages[stage] = {
-        attempted, answered, failed,
-        fallbackDetected: failed > 0 || answered < required,
+        ...report.stages[stage], attempted, answered, failed,
+        fallbackDetected: report.stages[stage]?.verified === false || failed > 0 || answered < required,
       };
     }
   }
-  function verify(expectedLive) {
+  function verify(expectedLive, evidence, book) {
+    report.stages = {};
     summarize();
     check(expectedLive === live, 'wrong-upstream');
     budget();
     check(Object.values(report.stages).every((stage) => !stage.fallbackDetected), 'missing-stage');
+    report.transport = 'provider-requests-verified';
+    for (const [name, stage] of Object.entries(report.stages)) {
+      const observed = evidence?.stages?.[name];
+      const verified = observed?.received === stage.answered &&
+        observed.consumed === stage.answered && observed.local === 0 &&
+        observed.expected === observed.consumed + observed.cached &&
+        (name !== 'planning' || (Array.isArray(evidence.chapters) &&
+          isDeepStrictEqual(evidence.chapters, book?.plan?.chapters))) &&
+        (name !== 'burstDedup' || evidence.burstApplied === true) &&
+        (name !== 'proofCritic' || evidence.proofApplied === true);
+      Object.assign(stage, { ...observed, verified, fallbackDetected: !verified });
+    }
+    check(Object.values(report.stages).every((stage) => stage.verified) &&
+      book?.id && evidence.id === book.id && Array.isArray(evidence.pages) &&
+      isDeepStrictEqual(evidence.pages, book.pages), 'unverified-consumption');
+    report.consumptionVerified = true;
     if (live) report.verdict = 'fully-live';
   }
   return { bindAssets, send, report, budget, summarize, verify };

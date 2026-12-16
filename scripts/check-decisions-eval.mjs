@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { clean } from '../tests/e2e/helpers/decisions-forwarder.mjs';
 
 const summary = [];
-for (const mode of ['happy', 'burst-fallback', 'proof-fallback']) {
+for (const mode of ['happy', 'ignored-proof', 'burst-fallback', 'proof-fallback']) {
   const key = 'FAKE_DECISIONS_KEY_SENTINEL_' + randomUUID();
   const result = spawnSync(process.execPath, ['scripts/run-decisions-eval.mjs', '--offline', mode], {
     env: { ...process.env, FOLIO_GEMINI_DECISIONS_API_KEY: key },
@@ -36,14 +36,24 @@ for (const mode of ['happy', 'burst-fallback', 'proof-fallback']) {
   if (mode !== 'happy') {
     const stage = mode === 'burst-fallback' ? 'burstDedup' : 'proofCritic';
     assert.equal(result.status, 1);
-    assert.equal(report.failure, 'http-error');
-    assert.equal(report.stages[stage].failed, 1);
-    assert(report.stages[stage].fallbackDetected);
-    assert.equal(report.calls.at(-1).stage, stage);
-    assert.equal(report.calls.at(-1).status, 500);
     assert(!files.some((file) => /^(scorecard\.|unblind-key\.|arm-)/.test(file)));
+    assert(report.stages[stage].fallbackDetected);
+    if (mode === 'ignored-proof') {
+      assert.equal(report.failure, 'unverified-consumption');
+      assert.equal(report.transport, 'provider-requests-verified');
+      assert(report.calls.every((call) => call.status === 200));
+      const proof = report.stages.proofCritic;
+      assert(proof.consumed > 0 && proof.local > 0);
+      assert.equal(proof.consumed, proof.answered - 1);
+    } else {
+      assert.equal(report.failure, 'http-error');
+      assert.equal(report.stages[stage].failed, 1);
+      assert.equal(report.calls.at(-1).stage, stage);
+      assert.equal(report.calls.at(-1).status, 500);
+    }
   } else {
     assert.equal(result.status, 0);
+    assert.equal(report.consumptionVerified, true);
     assert.equal(report.failure, null);
     assert.equal(report.phase, 'complete');
     assert(Object.values(report.stages).every((stage) => stage.answered && !stage.fallbackDetected));
@@ -56,7 +66,7 @@ for (const mode of ['happy', 'burst-fallback', 'proof-fallback']) {
       assert.doesNotMatch(JSON.stringify(arm), /offline-fake|device|gemini|chronological|provenance/i);
     }
   }
-  summary.push({ mode, failure: report.failure, stages: report.stages, verdict: report.verdict });
+  summary.push({ mode, transport: report.transport, consumptionVerified: report.consumptionVerified, failure: report.failure, stages: report.stages, verdict: report.verdict });
   writeFileSync('test-results/decisions-eval/ci-summary.json', clean(JSON.stringify(summary, null, 2), key) + '\n');
   console.log('Verified offline ' + mode + ' in ' + dir);
 }

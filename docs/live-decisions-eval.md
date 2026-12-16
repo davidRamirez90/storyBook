@@ -2,7 +2,7 @@
 
 ## Offline verification
 
-Use Node 26, run `npm ci`, install Chromium with `npx playwright install chromium`, then run `npm test` and `npm run test:decisions`. The latter builds Folio and exercises the browser three times. A Node fake receives the same Fetch Request the forwarder would send to Google, entirely in memory. One run must produce three drafts. The two negative controls complete all 18 classifications and then return HTTP 500 during burst selection or proof review. Each must flag the failed stage, exit unsuccessfully and leave no review packet. The wrapper checks all three outcomes and scans output and artifacts for a random fake credential. The browser check covers requests, console, DOM, form values, storage and saved books and images. PR CI runs only offline checks.
+Use Node 26, run `npm ci`, install Chromium with `npx playwright install chromium`, then run `npm test` and `npm run test:decisions`. The latter builds Folio and exercises the browser four times. A Node fake receives the same Fetch Request the forwarder would send to Google, entirely in memory. One run must produce three drafts. Two negative controls complete all 18 classifications and then return HTTP 500 during burst selection or proof review. Each must flag the failed stage, exit unsuccessfully and leave no review packet. A fourth run returns HTTP 200 throughout but drops the first accepted proof answer inside the editor. The real local auditor handles that sheet while other sheets use the provider. The run must report verified requests, fail consumption verification and leave no review packet. The wrapper checks all four outcomes and scans output and artifacts for a random fake credential. The browser check covers requests, console, DOM, form values, storage and saved books and images. PR CI runs only offline checks.
 
 ## Authorized manual run
 
@@ -24,11 +24,15 @@ After authorizing that budget, use Bash in the repository root. Paste the runner
 )
 ```
 
-The live command uses the existing build. Rebuild before injecting the key after any source change. No automatic retries or resumption. A fresh invocation requires a new spending decision.
+The runner removes the key from the environment before importing Vite. It builds an in-memory copy of the reviewed checkout with test-only probes for both journeys. Missing or ambiguous probe locations stop the evaluation before forwarding. The ordinary production build contains no probes. Repeat offline verification after any source change. No automatic retries or resumption. A fresh invocation requires a new spending decision.
 
 ## Review
 
-Use only a successful run under the ignored `test-results/decisions-eval/<run-id>/`. The operator checks `stage-report.json` privately for live mode, a `fully-live` verdict, complete phase, null failure, one planning response, 18 classifications, positive burst and proof counts and zero provider fallback. The report counts intercepted attempts, validated answers and failures. A failed request or missing required answer flags possible fallback. These counts cannot detect local decisions that leave no observable request when other calls in the same stage succeed. Offline runs always have a null verdict. On-device local choices are expected. Ignore partial outputs on failure. Keep the report and unblind key away from reviewers.
+Use only a successful run under the ignored `test-results/decisions-eval/<run-id>/`. The operator checks `stage-report.json` privately for live mode, a `fully-live` verdict, complete phase, null failure, one planning response, 18 classifications, positive burst and proof counts and zero provider fallback. The transport status `provider-requests-verified` establishes only that the expected requests received valid answers. Require `consumptionVerified: true` as well.
+
+The probes track response objects through chapter generation, classification, burst selection and proof scoring. They count every cluster and sheet, allowing cached proof reuse only for the same sheet signature. They check that proof compilation receives the burst exclusions, the winning spreads reach book creation, and the proposed chapters and composed pages match the saved book. A local choice in the provider arm, an unused answer or missing evidence blocks review even when every request succeeded. The report retains counts without provider payloads. These checks establish use of the answers in the current editor paths. They cannot establish that a different answer would have changed a page.
+
+Offline runs always have a null verdict. On-device local choices are expected. Ignore partial outputs on failure. Keep the report and unblind key away from reviewers.
 
 Give reviewers the JPEGs, arm A/B/C JSON and scorecards. The Markdown shows photo order and grouping. JSON preserves layout designs. All drafts use “Under the Lights”, the same synthetic collection, pinned vows and speech, and ten spreads. The two Folio journeys approve their own proposed chapters unchanged under the same default template options. Both receive the same note.
 

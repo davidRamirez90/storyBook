@@ -1,3 +1,4 @@
+import { evaluationAssets, installObserver } from '../tests/e2e/helpers/decisions-observer.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdir, writeFile, rm } from 'node:fs/promises';
@@ -39,6 +40,7 @@ async function journey(browser, remote, files) {
     viewport: { width: 1440, height: 900 },
     timezoneId: 'UTC',
   });
+  await context.addInitScript(installObserver, !live && remote && process.argv[3] === 'ignored-proof');
   const page = await context.newPage();
   page.setDefaultTimeout(caps.maxElapsedMs);
   const inspect = (value) => {
@@ -67,8 +69,12 @@ async function journey(browser, remote, files) {
           contentType: 'image/svg+xml',
           body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>',
         });
-      if (pathname === '/' || /^\/assets\/[\w-]+\.(js|css)$/.test(pathname))
-        return route.fulfill({ path: 'dist' + (pathname === '/' ? '/index.html' : pathname) });
+      const asset = bundle.get(pathname === '/' ? '/index.html' : pathname);
+      if (asset) return route.fulfill({
+        body: asset,
+        contentType: pathname.endsWith('.js') ? 'text/javascript' :
+          pathname.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8',
+      });
       return route.fulfill({ status: 404 });
     }
     if (!remote) {
@@ -118,6 +124,7 @@ async function journey(browser, remote, files) {
     const db = await read(indexedDB.open('folio-books'));
     const all = (name) => read(db.transaction(name).objectStore(name).getAll());
     return {
+      evidence: globalThis.__folioEval.evidence,
       books: await all('books'),
       collections: await all('collections'),
       dom: document.body.outerHTML,
@@ -135,7 +142,7 @@ async function journey(browser, remote, files) {
   const [photos] = state.collections;
   const name = (id) => photos.find((p) => p.id === id).name;
   const plan = book.plan;
-  if (remote) gate.verify(live);
+  if (remote) gate.verify(live, state.evidence, book);
   assert.equal(plan.live, remote);
   assert.equal(plan.prompt, brief);
   assert.equal(plan.title, title);
@@ -179,8 +186,9 @@ async function compare(browser) {
 }
 
 await mkdir(dir, { recursive: true });
-let browser, timer;
+let browser, timer, bundle;
 try {
+  bundle = await evaluationAssets();
   gate.report.phase = 'launch';
   const { chromium } = await import('playwright');
   browser = await chromium.launch({ env: process.env });
@@ -194,6 +202,7 @@ try {
   console.log('Evaluation saved in ' + dir);
 } catch (error) {
   gate.report.failure ||= [
+    'unverified-consumption',
     'fallback',
     'missing-stage',
     'wrong-upstream',
